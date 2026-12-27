@@ -1,5 +1,9 @@
 # Design study spec
 
+## Default home
+
+The supplied load and solar profiles, the default tariff, 6 kWh of EV charging a day and no export payment. All editable.
+
 ## Financial modelling
 
 Costs and rates are editable placeholders, not researched values.
@@ -9,8 +13,11 @@ Costs and rates are editable placeholders, not researched values.
 - **Projection**: solve one year, then project it. Import and export prices rise 2% a year; savings fall 1% a year with equipment degradation.
 - **Baseline**: the same home with no solar or battery, its EV still charged in the cheapest overnight slots.
 - **Bill**: import cost minus export income. The battery wear cost steers the optimiser only and is left out of the bill.
-- **Metrics**: capital cost, import cost, export income, annual saving against the baseline, payback (undiscounted), IRR, net savings over N years, and NPV at a 4% discount rate. Where a size never pays back or has no meaningful IRR, say so in place of a number.
+- **Timing**: capital cost is paid at the start and each year's saving arrives at its end. Year 1 is at the solved prices, with no price rise or degradation yet.
+- **Metrics**: capital cost, import cost, export income, annual saving against the baseline, payback (undiscounted), IRR, net savings over N years, and NPV at a 4% discount rate. Import cost, export income and annual saving are year 1 figures. Net savings is the savings over N years less the capital cost. Payback counts part years, taking each year's saving as spread evenly. A size never pays back if it has not done so within N years, and has no meaningful IRR if its capital cost or savings are zero; say so in place of a number.
 
 ## Design study views
 
 Solar 0-10 kW and battery 0-20 kWh, in steps of 1. Show every metric across both sizes (heatmaps), plus line charts that hold one size fixed and vary the other. Present the information and leave the choice of size to the user: no size is marked as best.
+
+Charts are Plotly figures, so the frontend can reuse them, and a script writes them all to one HTML file.

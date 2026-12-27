@@ -1,7 +1,7 @@
 # Streamlit frontend
 
 Status: needs-info
-Blocked by: model/06, design-study/01
+Blocked by: model/06, design-study/06
 
 ## What to build
 
