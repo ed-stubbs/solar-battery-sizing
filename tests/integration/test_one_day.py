@@ -12,9 +12,9 @@ TOLERANCE = 1e-6
 def test_day_load_is_bought_in_the_cheap_period_and_stored() -> None:
     # 4.5 kWh used while import costs 30p; 90% round trip means buying 5 kWh at 9p.
     load_kw = [0.0 if step in CHEAP else 0.25 for step in range(STEPS)]
-    price = [0.09 if step in CHEAP else 0.30 for step in range(STEPS)]
+    price_gbp_per_kwh = [0.09 if step in CHEAP else 0.30 for step in range(STEPS)]
 
-    result = solve_day(load_kw, price, Battery(capacity_kwh=20.0))
+    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=20.0))
 
     assert result.import_cost_gbp == pytest.approx(0.45)
     assert sum(result.grid_import_kw) * 0.5 == pytest.approx(5.0)
@@ -24,9 +24,9 @@ def test_charge_power_is_limited_to_half_the_capacity_per_hour() -> None:
     # One 9p step: a 4 kWh battery takes 2 kW for half an hour, so 1 kWh in and
     # 0.9 kWh out. The other 4.975 kWh of the 5.875 kWh load is bought at 30p.
     load_kw = [0.0] + [0.25] * (STEPS - 1)
-    price = [0.09] + [0.30] * (STEPS - 1)
+    price_gbp_per_kwh = [0.09] + [0.30] * (STEPS - 1)
 
-    result = solve_day(load_kw, price, Battery(capacity_kwh=4.0))
+    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=4.0))
 
     assert result.import_cost_gbp == pytest.approx(1.0 * 0.09 + 4.975 * 0.30)
 
@@ -34,9 +34,9 @@ def test_charge_power_is_limited_to_half_the_capacity_per_hour() -> None:
 def test_discharge_power_is_limited_to_half_the_capacity_per_hour() -> None:
     # A 10 kW load in one expensive step: a 4 kWh battery supplies only 2 kW of it.
     load_kw = [0.0] * (STEPS - 1) + [10.0]
-    price = [0.09] * (STEPS - 1) + [0.30]
+    price_gbp_per_kwh = [0.09] * (STEPS - 1) + [0.30]
 
-    result = solve_day(load_kw, price, Battery(capacity_kwh=4.0))
+    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=4.0))
 
     assert result.grid_import_kw[-1] == pytest.approx(8.0)
 
@@ -44,26 +44,26 @@ def test_discharge_power_is_limited_to_half_the_capacity_per_hour() -> None:
 def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
     # Two cheap periods and a load larger than the battery, so capacity binds.
     load_kw = [0.2 + 0.1 * (step % 5) for step in range(STEPS)]
-    price = ([0.09] * 8 + [0.30] * 16) * 2
+    price_gbp_per_kwh = ([0.09] * 8 + [0.30] * 16) * 2
 
-    result = solve_day(load_kw, price, Battery(capacity_kwh=3.0))
+    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=3.0))
 
     one_way = math.sqrt(0.9)  # the losses are split evenly
     for step in range(STEPS):
-        grid = result.grid_import_kw[step]
-        charge = result.charge_kw[step]
-        discharge = result.discharge_kw[step]
-        stored = result.stored_kwh[step]
-        previous = result.stored_kwh[step - 1]  # step 0 follows the last step
+        grid_kw = result.grid_import_kw[step]
+        charge_kw = result.charge_kw[step]
+        discharge_kw = result.discharge_kw[step]
+        stored_kwh = result.stored_kwh[step]
+        previous_kwh = result.stored_kwh[step - 1]  # step 0 follows the last step
 
-        assert grid + discharge == pytest.approx(load_kw[step] + charge)
-        assert stored - previous == pytest.approx(
-            (charge * one_way - discharge / one_way) * 0.5, abs=TOLERANCE
+        assert grid_kw + discharge_kw == pytest.approx(load_kw[step] + charge_kw)
+        assert stored_kwh - previous_kwh == pytest.approx(
+            (charge_kw * one_way - discharge_kw / one_way) * 0.5, abs=TOLERANCE
         )
-        assert grid >= -TOLERANCE
-        assert -TOLERANCE <= charge <= 1.5 + TOLERANCE
-        assert -TOLERANCE <= discharge <= 1.5 + TOLERANCE
-        assert -TOLERANCE <= stored <= 3.0 + TOLERANCE
+        assert grid_kw >= -TOLERANCE
+        assert -TOLERANCE <= charge_kw <= 1.5 + TOLERANCE
+        assert -TOLERANCE <= discharge_kw <= 1.5 + TOLERANCE
+        assert -TOLERANCE <= stored_kwh <= 3.0 + TOLERANCE
 
     assert max(result.stored_kwh) == pytest.approx(3.0)
 

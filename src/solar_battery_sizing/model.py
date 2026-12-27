@@ -51,34 +51,36 @@ def solve_day(
             f"{len(load_kw)} loads and {len(import_price_gbp_per_kwh)} prices"
         )
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
-    load = pd.Series(list(load_kw), index=steps)
-    price = pd.Series(list(import_price_gbp_per_kwh), index=steps)
+    step_load_kw = pd.Series(list(load_kw), index=steps)
+    step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
 
     model = linopy.Model()
-    grid_import = model.add_variables(lower=0, coords=[steps], name="grid_import_kw")
+    grid_import_kw = model.add_variables(lower=0, coords=[steps], name="grid_import_kw")
     power_kw = battery.capacity_kwh * POWER_KW_PER_KWH
-    charge = model.add_variables(
+    charge_kw = model.add_variables(
         lower=0, upper=power_kw, coords=[steps], name="charge_kw"
     )
-    discharge = model.add_variables(
+    discharge_kw = model.add_variables(
         lower=0, upper=power_kw, coords=[steps], name="discharge_kw"
     )
-    stored = model.add_variables(
+    stored_kwh = model.add_variables(
         lower=0, upper=battery.capacity_kwh, coords=[steps], name="stored_kwh"
     )
 
-    model.add_constraints(grid_import + discharge - charge == load, name="balance")
-    # `stored` is the level at the end of each step. Rolling it round makes the
+    model.add_constraints(
+        grid_import_kw + discharge_kw - charge_kw == step_load_kw, name="balance"
+    )
+    # `stored_kwh` is the level at the end of each step. Rolling it round makes the
     # first step follow the last, so the day ends at the level it started with.
     model.add_constraints(
-        stored
-        - stored.roll(step=1)
-        - charge * (ONE_WAY_EFFICIENCY * STEP_HOURS)
-        + discharge * (STEP_HOURS / ONE_WAY_EFFICIENCY)
+        stored_kwh
+        - stored_kwh.roll(step=1)
+        - charge_kw * (ONE_WAY_EFFICIENCY * STEP_HOURS)
+        + discharge_kw * (STEP_HOURS / ONE_WAY_EFFICIENCY)
         == 0,
         name="storage",
     )
-    model.add_objective((grid_import * (price * STEP_HOURS)).sum())
+    model.add_objective((grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)).sum())
 
     # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
     # applies `output_flag`.
@@ -91,10 +93,10 @@ def solve_day(
     assert model.objective.value is not None
     return DayResult(
         import_cost_gbp=float(model.objective.value),
-        grid_import_kw=_values(grid_import),
-        charge_kw=_values(charge),
-        discharge_kw=_values(discharge),
-        stored_kwh=_values(stored),
+        grid_import_kw=_values(grid_import_kw),
+        charge_kw=_values(charge_kw),
+        discharge_kw=_values(discharge_kw),
+        stored_kwh=_values(stored_kwh),
     )
 
 
