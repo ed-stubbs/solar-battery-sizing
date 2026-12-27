@@ -9,4 +9,4 @@ A Streamlit app, running locally, where changing parameters updates the results 
 
 ## Acceptance criteria
 
-- [ ] A spec exists at `.scratch/frontend/spec.md`
+- [x] A spec exists at `.scratch/frontend/spec.md`
