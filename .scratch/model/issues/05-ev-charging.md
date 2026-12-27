@@ -15,7 +15,4 @@ Add a fixed kWh of EV charging per day, met in full. The optimiser chooses when 
 
 ## Comments
 
-From the review of 04 (export). Both limits in `solve_day` are worked out from the home load alone, so EV charging has to be added to them:
-
-- The export cap is solar beyond the home load. Unchanged, the battery could charge the EV while solar is sold, where early solar overlaps the charging window. The EV charge is chosen by the optimiser, so it cannot simply be subtracted from a fixed bound.
-- The import bound used where export pays more than import is home load plus battery charge limit. Without the EV charger's power it would cap import, or make the day infeasible.
+From the review of 04 (export): where export pays more than import, `solve_day` bounds import by home load plus battery charge limit. Add the EV charger's power to that bound, or it will cap import or make the day infeasible.

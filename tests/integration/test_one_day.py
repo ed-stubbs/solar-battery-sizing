@@ -90,8 +90,7 @@ def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
         assert grid_kw >= -TOLERANCE
         assert solar_kw >= -TOLERANCE
         assert solar_kw + export_kw <= generated_kw + TOLERANCE
-        surplus_kw = max(generated_kw - load_kw[step], 0.0)
-        assert -TOLERANCE <= export_kw <= min(surplus_kw, 0.5) + TOLERANCE
+        assert -TOLERANCE <= export_kw <= 0.5 + TOLERANCE
         assert -TOLERANCE <= charge_kw <= 1.5 + TOLERANCE
         assert -TOLERANCE <= discharge_kw <= 1.5 + TOLERANCE
         assert -TOLERANCE <= stored_kwh <= 3.0 + TOLERANCE
@@ -322,18 +321,21 @@ def test_the_battery_never_exports() -> None:
     assert result.export_income_gbp == pytest.approx(0.0, abs=TOLERANCE)
 
 
-def test_the_battery_does_not_serve_the_load_so_that_more_solar_can_be_sold() -> None:
-    # Solar exactly meets the 1 kW load at midday, so there is nothing spare. Selling
-    # it and running the home from the battery would be exporting battery energy.
+def test_the_battery_can_run_the_home_so_that_solar_can_be_sold() -> None:
+    # Solar exactly meets the 1 kW load at midday. A kWh from the battery costs 10p
+    # bought at 9p and 2p of wear, so selling all 3 kWh of solar at 15p pays. All
+    # 18 kWh used after the cheap period is then bought as 20 kWh within it.
     result = solve_day(
         [1.0] * STEPS,
         [0.09 if step in CHEAP else 0.30 for step in range(STEPS)],
         Battery(capacity_kwh=20.0),
         solar=midday_solar(1.0),
-        export=Export(price_gbp_per_kwh=1.00, limit_kw=10.0),
+        export=Export(price_gbp_per_kwh=0.15, limit_kw=10.0),
     )
 
-    assert result.grid_export_kw == pytest.approx([0.0] * STEPS, abs=TOLERANCE)
+    assert sum(result.grid_export_kw) * 0.5 == pytest.approx(3.0)
+    assert result.export_income_gbp == pytest.approx(3.0 * 0.15)
+    assert result.import_cost_gbp == pytest.approx(26.0 * 0.09)
 
 
 def test_a_step_never_both_imports_and_exports() -> None:

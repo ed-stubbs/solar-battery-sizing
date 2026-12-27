@@ -8,7 +8,7 @@ A UK home, priced in GBP. Numbers below are editable placeholders, not researche
 - **EV charging**: a fixed kWh per day, met in full. The optimiser chooses when to charge between 23:00 and 07:00, at up to 7 kW.
 - **Battery**: 90% round-trip efficiency; charge and discharge power limits, each 0.5 kW per kWh of capacity unless set; a small wear cost per kWh cycled. It can charge from grid or solar and never exports to the grid.
 - **Grid import**: any price per time step, zero or more; negative prices are rejected. Default is a cheap overnight rate, a day rate and an evening peak.
-- **Grid export**: flat payment per kWh, with a kW limit on export. Only solar beyond the home load is exported, and a time step never both imports and exports.
+- **Grid export**: flat payment per kWh, with a kW limit on export. Any solar can be exported, with the battery running the home meanwhile if that pays; a time step never both imports and exports.
 
 Battery size and solar size are the design variables of the study.
 

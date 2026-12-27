@@ -79,7 +79,8 @@ def solve_day(
     """Meet the home load at the lowest cost of running the day.
 
     That cost is import cost, less export income, plus battery wear cost. Only
-    solar beyond the home load can be exported; with no `export`, none is.
+    solar can be exported, though the battery may supply the load while it is;
+    with no `export`, none is.
 
     All profiles hold one value per half hour of the day, and the day repeats:
     the battery ends at the charge level it started with.
@@ -129,14 +130,8 @@ def solve_day(
     solar_used_kw = model.add_variables(
         lower=0, upper=step_solar_kw, coords=[steps], name="solar_used_kw"
     )
-    # Only solar the load cannot take is exported. Otherwise the battery could run
-    # the home while the solar was sold, which is exporting from the battery.
-    surplus_solar_kw = (step_solar_kw - step_load_kw).clip(lower=0)
     grid_export_kw = model.add_variables(
-        lower=0,
-        upper=surplus_solar_kw.clip(upper=export.limit_kw),
-        coords=[steps],
-        name="grid_export_kw",
+        lower=0, upper=export.limit_kw, coords=[steps], name="grid_export_kw"
     )
     charge_kw = model.add_variables(
         lower=0, upper=max_charge_kw, coords=[steps], name="charge_kw"
@@ -152,6 +147,7 @@ def solve_day(
         grid_import_kw + solar_used_kw + discharge_kw - charge_kw == step_load_kw,
         name="balance",
     )
+    # Only solar is exported, though the battery may run the home while it is sold.
     model.add_constraints(
         solar_used_kw + grid_export_kw <= step_solar_kw, name="solar_split"
     )
