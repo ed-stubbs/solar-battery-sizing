@@ -17,16 +17,21 @@ POWER_KW_PER_KWH = 0.5
 
 @dataclass(frozen=True)
 class Battery:
-    """A battery. A power limit left unset is 0.5 kW per kWh of capacity."""
+    """A battery. A power limit left unset is 0.5 kW per kWh of capacity.
+
+    The wear cost is charged per kWh discharged, measured on the home side. It
+    steers when the battery cycles and is not part of any bill.
+    """
 
     capacity_kwh: float
     charge_kw: float | None = None
     discharge_kw: float | None = None
+    wear_cost_gbp_per_kwh: float = 0.02
 
 
 @dataclass(frozen=True)
 class DayResult:
-    """The cheapest day found. Each tuple has one value per step.
+    """The best day found. Each tuple has one value per step.
 
     Charge and discharge are measured on the home side of the battery, and
     `stored_kwh` is the level at the end of each step.
@@ -44,7 +49,7 @@ def solve_day(
     import_price_gbp_per_kwh: Sequence[float],
     battery: Battery,
 ) -> DayResult:
-    """Meet the home load at the lowest import cost.
+    """Meet the home load at the lowest import cost plus battery wear cost.
 
     Both profiles hold one value per half hour of the day, and the day repeats:
     the battery ends at the charge level it started with.
@@ -58,6 +63,9 @@ def solve_day(
     # discharging at once, which this linear model cannot rule out.
     if any(price < 0 for price in import_price_gbp_per_kwh):
         raise ValueError("import prices must not be negative")
+    # Likewise, a negative wear cost would pay the battery to cycle for nothing.
+    if battery.wear_cost_gbp_per_kwh < 0:
+        raise ValueError("the wear cost must not be negative")
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
     step_load_kw = pd.Series(list(load_kw), index=steps)
     step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
@@ -92,7 +100,9 @@ def solve_day(
         == 0,
         name="storage",
     )
-    model.add_objective((grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)).sum())
+    import_cost_gbp = (grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)).sum()
+    wear_cost_gbp = discharge_kw.sum() * (battery.wear_cost_gbp_per_kwh * STEP_HOURS)
+    model.add_objective(import_cost_gbp + wear_cost_gbp)
 
     # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
     # applies `output_flag`.
@@ -102,9 +112,9 @@ def solve_day(
     if status != "ok":
         raise RuntimeError(f"solver did not find an optimum: {condition}")
 
-    assert model.objective.value is not None
     return DayResult(
-        import_cost_gbp=float(model.objective.value),
+        # Not the objective value: that also holds the wear cost.
+        import_cost_gbp=float(import_cost_gbp.solution),
         grid_import_kw=_values(grid_import_kw),
         charge_kw=_values(charge_kw),
         discharge_kw=_values(discharge_kw),

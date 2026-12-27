@@ -9,12 +9,22 @@ CHEAP = range(12)
 TOLERANCE = 1e-6
 
 
+def cheap_then(day_price_gbp_per_kwh: float) -> tuple[list[float], list[float]]:
+    """4.5 kWh of load, all after a 9p period: the loads and the prices."""
+    load_kw = [0.0 if step in CHEAP else 0.25 for step in range(STEPS)]
+    price_gbp_per_kwh = [
+        0.09 if step in CHEAP else day_price_gbp_per_kwh for step in range(STEPS)
+    ]
+    return load_kw, price_gbp_per_kwh
+
+
 def test_day_load_is_bought_in_the_cheap_period_and_stored() -> None:
     # 4.5 kWh used while import costs 30p; 90% round trip means buying 5 kWh at 9p.
-    load_kw = [0.0 if step in CHEAP else 0.25 for step in range(STEPS)]
-    price_gbp_per_kwh = [0.09 if step in CHEAP else 0.30 for step in range(STEPS)]
+    load_kw, price_gbp_per_kwh = cheap_then(0.30)
 
-    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=20.0))
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0)
+
+    result = solve_day(load_kw, price_gbp_per_kwh, battery)
 
     assert result.import_cost_gbp == pytest.approx(0.45)
     assert sum(result.grid_import_kw) * 0.5 == pytest.approx(5.0)
@@ -121,3 +131,47 @@ def test_a_set_discharge_limit_replaces_the_default(limit_kw: float) -> None:
     )
 
     assert result.grid_import_kw[-1] == pytest.approx(10.0 - limit_kw)
+
+
+def test_the_battery_does_not_cycle_if_the_saving_is_less_than_the_wear() -> None:
+    # A stored kWh costs 9p / 0.9 = 10p after losses, plus 2p of wear: more than
+    # the 11p it would replace.
+    load_kw, price_gbp_per_kwh = cheap_then(0.11)
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.02)
+
+    result = solve_day(load_kw, price_gbp_per_kwh, battery)
+
+    assert sum(result.discharge_kw) == pytest.approx(0.0, abs=TOLERANCE)
+    assert result.import_cost_gbp == pytest.approx(4.5 * 0.11)
+
+
+def test_the_wear_cost_steers_the_battery_but_is_left_out_of_the_bill() -> None:
+    # 10p after losses plus 2p of wear beats 13p, so the whole 4.5 kWh is stored.
+    load_kw, price_gbp_per_kwh = cheap_then(0.13)
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.02)
+
+    result = solve_day(load_kw, price_gbp_per_kwh, battery)
+
+    assert result.import_cost_gbp == pytest.approx(0.45)
+
+
+def test_a_battery_has_a_wear_cost_unless_set_to_zero() -> None:
+    # A 0.5p gain per stored kWh after losses, less than the default wear cost.
+    load_kw, price_gbp_per_kwh = cheap_then(0.105)
+
+    worn = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=20.0))
+    free = solve_day(
+        load_kw,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0),
+    )
+
+    assert sum(worn.discharge_kw) == pytest.approx(0.0, abs=TOLERANCE)
+    assert sum(free.discharge_kw) * 0.5 == pytest.approx(4.5)
+
+
+def test_a_negative_wear_cost_is_rejected() -> None:
+    battery = Battery(capacity_kwh=1.0, wear_cost_gbp_per_kwh=-0.01)
+
+    with pytest.raises(ValueError, match="wear cost"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, battery)
