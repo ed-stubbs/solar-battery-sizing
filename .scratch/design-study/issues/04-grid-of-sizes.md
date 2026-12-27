@@ -16,3 +16,7 @@ One size-year takes about 0.9 s to solve (measured 2026-12-27), so the 231 sizes
 - [ ] No size is marked as best
 - [ ] Tests use a small grid; the ranges and step can be given
 - [ ] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
+
+## Comments
+
+2026-12-27: the full default grid (231 sizes, one baseline) took 43 s on an Apple M2, one size after another, with the default home. That is about 0.2 s a size, well under the 0.9 s first measured.

@@ -12,6 +12,8 @@ from solar_battery_sizing.year import (
 )
 
 DEFAULT_EV = EvCharging(energy_kwh=6.0)
+DEFAULT_SOLAR_SIZES_KWP = tuple(range(11))
+DEFAULT_BATTERY_CAPACITIES_KWH = tuple(range(21))
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,29 @@ def study_size(
     projection: Projection | None = None,
 ) -> SizeResult:
     """Study one solar and battery size for a home."""
+    grid = study_grid(
+        solar_sizes_kwp=[solar_size_kwp],
+        battery_capacities_kwh=[battery_capacity_kwh],
+        home=home,
+        cost_rates=cost_rates,
+        projection=projection,
+    )
+    return grid[solar_size_kwp, battery_capacity_kwh]
+
+
+def study_grid(
+    *,
+    solar_sizes_kwp: Sequence[float] = DEFAULT_SOLAR_SIZES_KWP,
+    battery_capacities_kwh: Sequence[float] = DEFAULT_BATTERY_CAPACITIES_KWH,
+    home: Home | None = None,
+    cost_rates: CostRates | None = None,
+    projection: Projection | None = None,
+) -> dict[tuple[float, float], SizeResult]:
+    """Study every pairing of the solar and battery sizes for a home.
+
+    The results are keyed by (solar size in kWp, battery capacity in kWh). The
+    default grid takes about 45 s on an Apple M2.
+    """
     if home is None:
         home = Home()
     if cost_rates is None:
@@ -108,7 +133,30 @@ def study_size(
     if projection is None:
         projection = Projection()
     baseline = _solve(home, solar_size_kwp=0.0, battery_capacity_kwh=0.0)
-    year = _solve(home, solar_size_kwp, battery_capacity_kwh)
+    # Battery outermost: the kept model is slow to change the battery's power.
+    return {
+        (solar_size_kwp, battery_capacity_kwh): _size_result(
+            solar_size_kwp,
+            battery_capacity_kwh,
+            year=_solve(home, solar_size_kwp, battery_capacity_kwh),
+            baseline=baseline,
+            cost_rates=cost_rates,
+            projection=projection,
+        )
+        for battery_capacity_kwh in battery_capacities_kwh
+        for solar_size_kwp in solar_sizes_kwp
+    }
+
+
+def _size_result(
+    solar_size_kwp: float,
+    battery_capacity_kwh: float,
+    *,
+    year: YearResult,
+    baseline: YearResult,
+    cost_rates: CostRates,
+    projection: Projection,
+) -> SizeResult:
     capital_cost_gbp = _part_cost_gbp(
         solar_size_kwp,
         cost_rates.solar_install_gbp,

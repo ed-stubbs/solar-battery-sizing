@@ -1,7 +1,8 @@
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
+from linopy.solvers import Highs
 
 from solar_battery_sizing import (
     Battery,
@@ -14,6 +15,7 @@ from solar_battery_sizing import (
     Season,
     read_profiles,
     solve_year,
+    study_grid,
     study_size,
 )
 
@@ -278,3 +280,59 @@ def test_a_size_that_saves_nothing_has_no_irr() -> None:
     assert result.capital_cost_gbp > 0
     assert result.annual_saving_gbp == pytest.approx(0.0, abs=1e-6)
     assert result.irr_per_year is None
+
+
+def test_every_size_in_a_grid_matches_that_size_studied_on_its_own() -> None:
+    cost_rates = costing(500)
+    projection = Projection(horizon_years=3)
+
+    grid = study_grid(
+        solar_sizes_kwp=[0.0, 4.0],
+        battery_capacities_kwh=[0.0, 5.0],
+        cost_rates=cost_rates,
+        projection=projection,
+    )
+
+    assert set(grid) == {(0.0, 0.0), (0.0, 5.0), (4.0, 0.0), (4.0, 5.0)}
+    for (solar_size_kwp, battery_capacity_kwh), result in grid.items():
+        alone = study_size(
+            solar_size_kwp,
+            battery_capacity_kwh,
+            cost_rates=cost_rates,
+            projection=projection,
+        )
+        assert asdict(result) == pytest.approx(asdict(alone), abs=1e-6)
+
+
+def test_the_baseline_is_solved_once_for_the_whole_grid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Count the solver's runs: each year solved is one day for each season.
+    solve = Highs.solve
+    days_solved: list[Highs] = []
+
+    def counting_solve(highs: Highs, assign: bool) -> object:
+        days_solved.append(highs)
+        return solve(highs, assign=assign)
+
+    monkeypatch.setattr(Highs, "solve", counting_solve)
+
+    study_grid(
+        solar_sizes_kwp=[1.0, 2.0],
+        battery_capacities_kwh=[1.0, 2.0],
+        home=SELLING_HOME,
+    )
+
+    assert len(days_solved) == len(Season) * (4 + 1)
+
+
+def test_solar_runs_from_0_to_10_kwp_in_steps_of_1_by_default() -> None:
+    grid = study_grid(battery_capacities_kwh=[0.0], home=SELLING_HOME)
+
+    assert sorted(grid) == [(float(solar), 0.0) for solar in range(11)]
+
+
+def test_battery_runs_from_0_to_20_kwh_in_steps_of_1_by_default() -> None:
+    grid = study_grid(solar_sizes_kwp=[0.0], home=SELLING_HOME)
+
+    assert sorted(grid) == [(0.0, float(battery)) for battery in range(21)]

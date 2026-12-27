@@ -14,6 +14,7 @@ from solar_battery_sizing.study import (
     Home,
     Projection,
     SizeResult,
+    study_grid,
     study_size,
 )
 from solar_battery_sizing.year import (
@@ -41,5 +42,6 @@ __all__ = [
     "read_profiles",
     "solve_day",
     "solve_year",
+    "study_grid",
     "study_size",
 ]
