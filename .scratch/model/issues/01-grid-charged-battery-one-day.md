@@ -12,6 +12,6 @@ The battery has 90% round-trip efficiency, charge and discharge power of 0.5 kW 
 
 ## Acceptance criteria
 
-- [ ] A home using 4.5 kWh, all while import costs 30p/kWh, with a cheaper 9p period and a large enough battery and no wear cost, buys 5 kWh at 9p: import cost £0.45
-- [ ] Energy balances in every step and the battery's power and capacity limits hold
-- [ ] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
+- [x] A home using 4.5 kWh, all while import costs 30p/kWh, with a cheaper 9p period and a large enough battery and no wear cost, buys 5 kWh at 9p: import cost £0.45
+- [x] Energy balances in every step and the battery's power and capacity limits hold
+- [x] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass

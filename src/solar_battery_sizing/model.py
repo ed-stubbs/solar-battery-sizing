@@ -1,0 +1,102 @@
+"""Optimise one day of power flows in a home with a grid-charged battery."""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import linopy
+import pandas as pd
+
+STEPS_PER_DAY = 48
+STEP_HOURS = 24 / STEPS_PER_DAY
+ROUND_TRIP_EFFICIENCY = 0.9
+# The losses are split evenly between charging and discharging.
+ONE_WAY_EFFICIENCY = math.sqrt(ROUND_TRIP_EFFICIENCY)
+POWER_KW_PER_KWH = 0.5
+
+
+@dataclass(frozen=True)
+class Battery:
+    capacity_kwh: float
+
+
+@dataclass(frozen=True)
+class DayResult:
+    """The cheapest day found. Each tuple has one value per step.
+
+    Charge and discharge are measured on the home side of the battery, and
+    `stored_kwh` is the level at the end of each step.
+    """
+
+    import_cost_gbp: float
+    grid_import_kw: tuple[float, ...]
+    charge_kw: tuple[float, ...]
+    discharge_kw: tuple[float, ...]
+    stored_kwh: tuple[float, ...]
+
+
+def solve_day(
+    load_kw: Sequence[float],
+    import_price_gbp_per_kwh: Sequence[float],
+    battery: Battery,
+) -> DayResult:
+    """Meet the home load at the lowest import cost.
+
+    Both profiles hold one value per half hour of the day, and the day repeats:
+    the battery ends at the charge level it started with.
+    """
+    if not len(load_kw) == len(import_price_gbp_per_kwh) == STEPS_PER_DAY:
+        raise ValueError(
+            f"each profile needs {STEPS_PER_DAY} half-hour values, got "
+            f"{len(load_kw)} loads and {len(import_price_gbp_per_kwh)} prices"
+        )
+    steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
+    load = pd.Series(list(load_kw), index=steps)
+    price = pd.Series(list(import_price_gbp_per_kwh), index=steps)
+
+    model = linopy.Model()
+    grid_import = model.add_variables(lower=0, coords=[steps], name="grid_import_kw")
+    power_kw = battery.capacity_kwh * POWER_KW_PER_KWH
+    charge = model.add_variables(
+        lower=0, upper=power_kw, coords=[steps], name="charge_kw"
+    )
+    discharge = model.add_variables(
+        lower=0, upper=power_kw, coords=[steps], name="discharge_kw"
+    )
+    stored = model.add_variables(
+        lower=0, upper=battery.capacity_kwh, coords=[steps], name="stored_kwh"
+    )
+
+    model.add_constraints(grid_import + discharge - charge == load, name="balance")
+    # `stored` is the level at the end of each step. Rolling it round makes the
+    # first step follow the last, so the day ends at the level it started with.
+    model.add_constraints(
+        stored
+        - stored.roll(step=1)
+        - charge * (ONE_WAY_EFFICIENCY * STEP_HOURS)
+        + discharge * (STEP_HOURS / ONE_WAY_EFFICIENCY)
+        == 0,
+        name="storage",
+    )
+    model.add_objective((grid_import * (price * STEP_HOURS)).sum())
+
+    # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
+    # applies `output_flag`.
+    status, condition = model.solve(
+        solver_name="highs", io_api="lp", progress=False, output_flag=False
+    )
+    if status != "ok":
+        raise RuntimeError(f"solver did not find an optimum: {condition}")
+
+    assert model.objective.value is not None
+    return DayResult(
+        import_cost_gbp=float(model.objective.value),
+        grid_import_kw=_values(grid_import),
+        charge_kw=_values(charge),
+        discharge_kw=_values(discharge),
+        stored_kwh=_values(stored),
+    )
+
+
+def _values(variable: linopy.Variable) -> tuple[float, ...]:
+    return tuple(variable.solution.values.tolist())

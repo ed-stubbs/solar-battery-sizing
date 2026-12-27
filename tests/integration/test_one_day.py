@@ -1,0 +1,91 @@
+import math
+
+import pytest
+
+from solar_battery_sizing import Battery, solve_day
+
+STEPS = 48
+CHEAP = range(12)
+TOLERANCE = 1e-6
+
+
+def test_day_load_is_bought_in_the_cheap_period_and_stored() -> None:
+    # 4.5 kWh used while import costs 30p; 90% round trip means buying 5 kWh at 9p.
+    load_kw = [0.0 if step in CHEAP else 0.25 for step in range(STEPS)]
+    price = [0.09 if step in CHEAP else 0.30 for step in range(STEPS)]
+
+    result = solve_day(load_kw, price, Battery(capacity_kwh=20.0))
+
+    assert result.import_cost_gbp == pytest.approx(0.45)
+    assert sum(result.grid_import_kw) * 0.5 == pytest.approx(5.0)
+
+
+def test_charge_power_is_limited_to_half_the_capacity_per_hour() -> None:
+    # One 9p step: a 4 kWh battery takes 2 kW for half an hour, so 1 kWh in and
+    # 0.9 kWh out. The other 4.975 kWh of the 5.875 kWh load is bought at 30p.
+    load_kw = [0.0] + [0.25] * (STEPS - 1)
+    price = [0.09] + [0.30] * (STEPS - 1)
+
+    result = solve_day(load_kw, price, Battery(capacity_kwh=4.0))
+
+    assert result.import_cost_gbp == pytest.approx(1.0 * 0.09 + 4.975 * 0.30)
+
+
+def test_discharge_power_is_limited_to_half_the_capacity_per_hour() -> None:
+    # A 10 kW load in one expensive step: a 4 kWh battery supplies only 2 kW of it.
+    load_kw = [0.0] * (STEPS - 1) + [10.0]
+    price = [0.09] * (STEPS - 1) + [0.30]
+
+    result = solve_day(load_kw, price, Battery(capacity_kwh=4.0))
+
+    assert result.grid_import_kw[-1] == pytest.approx(8.0)
+
+
+def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
+    # Two cheap periods and a load larger than the battery, so capacity binds.
+    load_kw = [0.2 + 0.1 * (step % 5) for step in range(STEPS)]
+    price = ([0.09] * 8 + [0.30] * 16) * 2
+
+    result = solve_day(load_kw, price, Battery(capacity_kwh=3.0))
+
+    one_way = math.sqrt(0.9)  # the losses are split evenly
+    for step in range(STEPS):
+        grid = result.grid_import_kw[step]
+        charge = result.charge_kw[step]
+        discharge = result.discharge_kw[step]
+        stored = result.stored_kwh[step]
+        previous = result.stored_kwh[step - 1]  # step 0 follows the last step
+
+        assert grid + discharge == pytest.approx(load_kw[step] + charge)
+        assert stored - previous == pytest.approx(
+            (charge * one_way - discharge / one_way) * 0.5, abs=TOLERANCE
+        )
+        assert grid >= -TOLERANCE
+        assert -TOLERANCE <= charge <= 1.5 + TOLERANCE
+        assert -TOLERANCE <= discharge <= 1.5 + TOLERANCE
+        assert -TOLERANCE <= stored <= 3.0 + TOLERANCE
+
+    assert max(result.stored_kwh) == pytest.approx(3.0)
+
+
+def test_a_home_without_a_battery_imports_exactly_its_load() -> None:
+    load_kw = [0.25] * STEPS
+
+    result = solve_day(load_kw, [0.30] * STEPS, Battery(capacity_kwh=0.0))
+
+    assert result.grid_import_kw == pytest.approx(load_kw)
+    assert result.import_cost_gbp == pytest.approx(6.0 * 0.30)
+
+
+@pytest.mark.parametrize(("load_steps", "price_steps"), [(47, 48), (48, 47), (24, 24)])
+def test_profiles_must_cover_a_day_in_half_hour_steps(
+    load_steps: int, price_steps: int
+) -> None:
+    with pytest.raises(ValueError, match="48"):
+        solve_day([0.2] * load_steps, [0.30] * price_steps, Battery(capacity_kwh=1.0))
+
+
+def test_solving_prints_nothing(capfd: pytest.CaptureFixture[str]) -> None:
+    solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0))
+
+    assert capfd.readouterr() == ("", "")
