@@ -1,12 +1,15 @@
-"""The Streamlit page, showing the money figures for one solar and battery size.
+"""The Streamlit page for one solar and battery size: its money figures, how its
+year 1 compares with the baseline's, and how its savings build up.
 
 Streamlit runs this file from the top on every change: see `launch`.
 """
 
+import pandas as pd
 import streamlit as st
 
+from solar_battery_sizing.charts import cumulative_savings_chart
 from solar_battery_sizing.metrics import METRICS, Metric
-from solar_battery_sizing.study import Projection, Size, study_size
+from solar_battery_sizing.study import Projection, Size, SizeResult, study_size
 
 _DEFAULT_SIZES = {"solar_kwp": 4, "battery_kwh": 5}
 _COLUMNS = 4
@@ -30,6 +33,13 @@ def _chosen_size() -> Size:
     )
 
 
+def _pounds(value_gbp: float, number_format: str = ",.0f") -> str:
+    # "z" writes a value that rounds to nothing without a minus sign.
+    number = format(value_gbp, f"z{number_format}")
+    sign, digits = ("-", number[1:]) if number.startswith("-") else ("", number)
+    return f"{sign}£{digits}"
+
+
 def _label_and_value(metric: Metric, value: float | None) -> tuple[str, str]:
     """The metric as written on the page."""
     # A unit of words goes in the label: after the number, it gets cut off.
@@ -37,12 +47,31 @@ def _label_and_value(metric: Metric, value: float | None) -> tuple[str, str]:
     label = f"{metric.title} ({metric.unit})" if in_label else metric.title
     if value is None:
         return label, metric.missing_label.capitalize()
-    # "z" writes a value that rounds to nothing without a minus sign.
-    number = format(value, f"z{metric.number_format}")
     if metric.unit == "£":
-        sign, digits = ("-", number[1:]) if number.startswith("-") else ("", number)
-        return label, f"{sign}£{digits}"
+        return label, _pounds(value, metric.number_format)
+    number = format(value, f"z{metric.number_format}")
     return label, f"{number}%" if metric.unit == "%" else number
+
+
+def _show_comparison(result: SizeResult) -> None:
+    st.subheader("Year 1 against the baseline")
+    rows = {
+        "Import cost": (result.import_cost_gbp, result.baseline_import_cost_gbp),
+        "Export income": (result.export_income_gbp, result.baseline_export_income_gbp),
+        "Bill": (result.bill_gbp, result.baseline_bill_gbp),
+    }
+    st.table(
+        pd.DataFrame(
+            [
+                [_pounds(chosen_gbp), _pounds(baseline_gbp)]
+                for chosen_gbp, baseline_gbp in rows.values()
+            ],
+            index=list(rows),
+            columns=["This size", "Baseline"],
+        )
+    )
+    st.markdown(f"Annual saving: {_pounds(result.annual_saving_gbp)}")
+    st.caption("The baseline is the same home with no solar or battery.")
 
 
 def _show(size: Size) -> None:
@@ -63,6 +92,8 @@ def _show(size: Size) -> None:
         f"NPV at a {projection.discount_rate_per_year:.0%} discount rate. "
         "Costs and rates are placeholders, not researched values."
     )
+    _show_comparison(result)
+    st.plotly_chart(cumulative_savings_chart(result))
 
 
 st.set_page_config(page_title="Solar and battery sizing", layout="wide")

@@ -1,6 +1,10 @@
 """Model of domestic power use, for sizing a home solar and battery system."""
 
-from solar_battery_sizing.charts import heatmaps, line_charts
+from solar_battery_sizing.charts import (
+    cumulative_savings_chart,
+    heatmaps,
+    line_charts,
+)
 from solar_battery_sizing.model import (
     Battery,
     DayResult,
@@ -42,6 +46,7 @@ __all__ = [
     "SizeResult",
     "Solar",
     "YearResult",
+    "cumulative_savings_chart",
     "heatmaps",
     "line_charts",
     "read_profiles",

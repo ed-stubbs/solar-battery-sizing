@@ -10,7 +10,9 @@ uv run solar-battery-app
 ```
 
 This starts a local web app and opens it in a browser. Choose a solar and battery
-size in the sidebar to see its money figures for the default home.
+size in the sidebar to see its money figures for the default home, its year 1
+against the same home with no solar or battery, and its savings building up
+against what it cost.
 
 ## Design study report
 

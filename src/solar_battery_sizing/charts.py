@@ -4,7 +4,7 @@ them.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import groupby
+from itertools import accumulate, groupby
 from typing import Literal
 
 import plotly.graph_objects as go
@@ -67,6 +67,46 @@ def line_charts(
         name: _line_chart(grid, metric, along=along, fixed=fixed)
         for name, metric in METRICS.items()
     }
+
+
+def cumulative_savings_chart(result: SizeResult) -> go.Figure:
+    """One size's savings added up year by year, against its capital cost.
+
+    The savings start at nothing in year 0, so the two lines cross at the payback.
+    """
+    cumulative_gbp = list(accumulate(result.yearly_savings_gbp, initial=0.0))
+    years = list(range(len(cumulative_gbp)))
+    hover = "Year %{x}<br>£%{y:,.0f}"
+    figure = go.Figure(
+        [
+            go.Scatter(
+                x=years,
+                y=cumulative_gbp,
+                name="Cumulative savings",
+                mode="lines+markers",
+                line={"color": _LINE},
+                hovertemplate=hover,
+            ),
+            go.Scatter(
+                x=years,
+                y=[result.capital_cost_gbp] * len(years),
+                name="Capital cost",
+                mode="lines",
+                line={"color": _MISSING, "dash": "dash"},
+                hovertemplate=hover,
+            ),
+        ]
+    )
+    figure.update_layout(
+        title={"text": "Cumulative savings against capital cost"},
+        xaxis={"title": {"text": "Year"}, "dtick": 1},
+        yaxis={"title": {"text": "£"}, "rangemode": "tozero"},
+        legend={"orientation": "h", "x": 0, "y": 1, "yanchor": "bottom"},
+        hovermode="x unified",
+        template="plotly_white",
+        height=450,
+    )
+    return figure
 
 
 def _line_chart(

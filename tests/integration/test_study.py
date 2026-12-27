@@ -325,7 +325,12 @@ def test_every_size_in_a_grid_matches_that_size_studied_on_its_own() -> None:
     }
     for size, result in grid.items():
         alone = study_size(size, cost_rates=cost_rates, projection=projection)
-        assert asdict(result) == pytest.approx(asdict(alone), abs=1e-6)
+        figures, alone_figures = asdict(result), asdict(alone)
+        # `approx` does not look inside a dict's sequences.
+        assert figures.pop("yearly_savings_gbp") == pytest.approx(
+            alone_figures.pop("yearly_savings_gbp"), abs=1e-6
+        )
+        assert figures == pytest.approx(alone_figures, abs=1e-6)
 
 
 def test_the_baseline_is_solved_once_for_the_whole_grid(
@@ -364,3 +369,47 @@ def test_battery_runs_from_0_to_20_kwh_in_steps_of_1_by_default() -> None:
     assert sorted(grid) == [
         Size(solar_size_kwp=0.0, battery_capacity_kwh=battery) for battery in range(21)
     ]
+
+
+def test_the_baselines_year_1_figures_come_with_each_size() -> None:
+    # The baseline has nothing to sell and buys 4.5 kWh a day at 30p.
+    home = home_with(
+        [0.0] * 12 + [0.25] * 36,
+        [0.1] * STEPS,
+        export=Export(price_gbp_per_kwh=0.15, limit_kw=5.0),
+    )
+
+    result = study_size(Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0), home=home)
+
+    assert result.baseline_import_cost_gbp == pytest.approx(365 * 4.5 * 0.30)
+    assert result.baseline_export_income_gbp == pytest.approx(0.0)
+    assert result.baseline_bill_gbp == pytest.approx(365 * 4.5 * 0.30)
+    assert result.bill_gbp == pytest.approx(
+        result.import_cost_gbp - result.export_income_gbp
+    )
+    assert result.annual_saving_gbp == pytest.approx(
+        result.baseline_bill_gbp - result.bill_gbp
+    )
+
+
+def test_the_saving_for_each_year_of_the_horizon_comes_with_each_size() -> None:
+    projection = Projection(
+        horizon_years=3,
+        price_rise_per_year=0.10,
+        savings_degradation_per_year=0.05,
+    )
+
+    result = study_size(
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        projection=projection,
+    )
+
+    growth = 1.10 * 0.95
+    assert result.yearly_savings_gbp == pytest.approx(
+        [
+            SELLING_SAVING_GBP,
+            SELLING_SAVING_GBP * growth,
+            SELLING_SAVING_GBP * growth**2,
+        ]
+    )

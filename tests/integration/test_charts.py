@@ -3,14 +3,23 @@ from typing import Literal
 import plotly.graph_objects as go
 import pytest
 
-from solar_battery_sizing import Size, SizeResult, heatmaps, line_charts
+from solar_battery_sizing import (
+    Size,
+    SizeResult,
+    cumulative_savings_chart,
+    heatmaps,
+    line_charts,
+)
 
 
-def result(**changes: float | None) -> SizeResult:
-    values: dict[str, float | None] = {
+def result(**changes: float | tuple[float, ...] | None) -> SizeResult:
+    values: dict[str, float | tuple[float, ...] | None] = {
         "capital_cost_gbp": 0.0,
         "import_cost_gbp": 0.0,
         "export_income_gbp": 0.0,
+        "baseline_import_cost_gbp": 0.0,
+        "baseline_export_income_gbp": 0.0,
+        "yearly_savings_gbp": (0.0,),
         "annual_saving_gbp": 0.0,
         "net_savings_gbp": 0.0,
         "payback_years": 0.0,
@@ -18,6 +27,19 @@ def result(**changes: float | None) -> SizeResult:
         "irr_per_year": 0.0,
     }
     return SizeResult(**(values | changes))  # ty: ignore[invalid-argument-type]  # built by name
+
+
+# The fields of `SizeResult` that are compared across sizes.
+METRIC_NAMES = {
+    "capital_cost_gbp",
+    "import_cost_gbp",
+    "export_income_gbp",
+    "annual_saving_gbp",
+    "net_savings_gbp",
+    "payback_years",
+    "npv_gbp",
+    "irr_per_year",
+}
 
 
 def size(solar_size_kwp: float, battery_capacity_kwh: float) -> Size:
@@ -38,7 +60,7 @@ def test_there_is_one_heatmap_per_metric_across_both_sizes() -> None:
 
     figures = heatmaps(grid)
 
-    assert set(figures) == set(SizeResult.__dataclass_fields__)
+    assert set(figures) == METRIC_NAMES
     trace = figures["capital_cost_gbp"].data[0]
     assert list(trace.x) == [0.0, 2.0, 5.0]
     assert list(trace.y) == [0.0, 4.0]
@@ -192,7 +214,7 @@ def test_there_is_a_line_chart_per_metric_labelled_with_its_axes(
 ) -> None:
     figures = line_charts({size(0.0, 0.0): result()}, varying=varying)
 
-    assert set(figures) == set(SizeResult.__dataclass_fields__)
+    assert set(figures) == METRIC_NAMES
     assert figures["npv_gbp"].layout.title.text == f"NPV (£) against {varying_name}"
     assert figures["npv_gbp"].layout.xaxis.title.text == axis
     assert figures["npv_gbp"].layout.yaxis.title.text == "£"
@@ -261,3 +283,19 @@ def test_neighbouring_gaps_share_one_label_so_that_labels_do_not_collide() -> No
     # Every gap is still marked, and can be hovered for its reason.
     assert list(missing.x) == pytest.approx([0, 1, 2, 4])
     assert list(missing.text) == ["", "never", "", "never"]
+
+
+def test_cumulative_savings_build_up_year_by_year_against_the_capital_cost() -> None:
+    figure = cumulative_savings_chart(
+        result(capital_cost_gbp=250.0, yearly_savings_gbp=(100.0, 110.0, 120.0))
+    )
+
+    savings, cost = figure.data
+    # From nothing at the start, so that the lines cross at the payback.
+    assert list(savings.x) == [0, 1, 2, 3]
+    assert list(savings.y) == pytest.approx([0, 100, 210, 330])
+    assert list(cost.x) == [0, 1, 2, 3]
+    assert list(cost.y) == [250] * 4
+    assert (savings.name, cost.name) == ("Cumulative savings", "Capital cost")
+    assert figure.layout.xaxis.title.text == "Year"
+    assert figure.layout.yaxis.title.text == "£"

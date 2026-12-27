@@ -1,11 +1,14 @@
+import json
 import socket
 import subprocess
 import sys
 import time
+from itertools import accumulate
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 import solar_battery_sizing
@@ -86,6 +89,61 @@ def test_a_size_with_no_irr_says_so() -> None:
     reasons = [c.value for c in app.caption]
     assert "No IRR: nothing spent or nothing saved" in reasons
     assert shown(app)["Annual saving, year 1"] == "£0"
+
+
+def comparison(app: AppTest) -> dict[str, dict[str, str]]:
+    """The table comparing the size with the baseline, by column then row."""
+    assert not app.exception
+    return app.table[0].value.to_dict()
+
+
+def test_year_1_figures_sit_next_to_the_baselines_with_the_saving() -> None:
+    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=5))
+
+    app = run_app()
+
+    assert comparison(app) == {
+        "This size": {
+            "Import cost": f"£{result.import_cost_gbp:,.0f}",
+            "Export income": "£0",
+            "Bill": f"£{result.bill_gbp:,.0f}",
+        },
+        "Baseline": {
+            "Import cost": f"£{result.baseline_import_cost_gbp:,.0f}",
+            "Export income": "£0",
+            "Bill": f"£{result.baseline_bill_gbp:,.0f}",
+        },
+    }
+    saving = f"Annual saving: £{result.annual_saving_gbp:,.0f}"
+    assert saving in [m.value for m in app.markdown]
+
+
+def test_the_baseline_stays_put_when_the_size_changes() -> None:
+    app = run_app()
+    before = comparison(app)
+
+    after = comparison(set_size(app, solar_kwp=2, battery_kwh=0))
+
+    assert after["Baseline"] == before["Baseline"]
+    assert after["This size"] != before["This size"]
+
+
+def savings_chart(app: AppTest) -> dict[str, list[float]]:
+    """The values along each line of the cumulative savings chart, by its name."""
+    assert not app.exception
+    figure = json.loads(app.get("plotly_chart")[0].proto.spec)
+    return {trace["name"]: trace["y"] for trace in figure["data"]}
+
+
+def test_cumulative_savings_are_charted_against_the_capital_cost() -> None:
+    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=5))
+
+    lines = savings_chart(run_app())
+
+    assert lines["Capital cost"] == [8100] * 16
+    assert lines["Cumulative savings"] == pytest.approx(
+        list(accumulate(result.yearly_savings_gbp, initial=0))
+    )
 
 
 def test_reset_to_defaults_restores_the_starting_sizes_and_results() -> None:

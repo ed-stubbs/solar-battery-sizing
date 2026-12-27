@@ -86,6 +86,8 @@ class SizeResult:
 
     The bill is import cost less export income. The saving is the baseline's bill
     less this size's, the baseline being the same home with no solar or battery.
+    The baseline's figures are for year 1 too. The yearly savings are one for each
+    year of the horizon, year 1 first.
     Net savings is the savings over the horizon less the capital cost. Payback is
     undiscounted, and is None if the size does not pay back within the horizon.
     IRR is the yearly discount rate, as a fraction, at which the NPV is zero, and
@@ -95,11 +97,22 @@ class SizeResult:
     capital_cost_gbp: float
     import_cost_gbp: float
     export_income_gbp: float
+    baseline_import_cost_gbp: float
+    baseline_export_income_gbp: float
     annual_saving_gbp: float
+    yearly_savings_gbp: tuple[float, ...]
     net_savings_gbp: float
     payback_years: float | None
     npv_gbp: float
     irr_per_year: float | None
+
+    @property
+    def bill_gbp(self) -> float:
+        return _bill_gbp(self.import_cost_gbp, self.export_income_gbp)
+
+    @property
+    def baseline_bill_gbp(self) -> float:
+        return _bill_gbp(self.baseline_import_cost_gbp, self.baseline_export_income_gbp)
 
 
 def study_size(
@@ -175,13 +188,18 @@ def _size_result(
         cost_rates.battery_install_gbp,
         cost_rates.battery_gbp_per_kwh,
     )
-    annual_saving_gbp = _bill_gbp(baseline) - _bill_gbp(year)
+    annual_saving_gbp = _bill_gbp(
+        baseline.import_cost_gbp, baseline.export_income_gbp
+    ) - _bill_gbp(year.import_cost_gbp, year.export_income_gbp)
     yearly_savings_gbp = _yearly_savings_gbp(annual_saving_gbp, projection)
     return SizeResult(
         capital_cost_gbp=capital_cost_gbp,
         import_cost_gbp=year.import_cost_gbp,
         export_income_gbp=year.export_income_gbp,
+        baseline_import_cost_gbp=baseline.import_cost_gbp,
+        baseline_export_income_gbp=baseline.export_income_gbp,
         annual_saving_gbp=annual_saving_gbp,
+        yearly_savings_gbp=tuple(yearly_savings_gbp),
         net_savings_gbp=sum(yearly_savings_gbp) - capital_cost_gbp,
         payback_years=_payback_years(capital_cost_gbp, yearly_savings_gbp),
         npv_gbp=_present_value_gbp(
@@ -203,8 +221,8 @@ def _solve(home: Home, size: Size) -> YearResult:
     )
 
 
-def _bill_gbp(year: YearResult) -> float:
-    return year.import_cost_gbp - year.export_income_gbp
+def _bill_gbp(import_cost_gbp: float, export_income_gbp: float) -> float:
+    return import_cost_gbp - export_income_gbp
 
 
 def _part_cost_gbp(size: float, install_gbp: float, gbp_per_unit: float) -> float:
