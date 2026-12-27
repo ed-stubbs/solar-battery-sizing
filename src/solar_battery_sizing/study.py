@@ -42,18 +42,49 @@ class CostRates:
     battery_gbp_per_kwh: float = 400.0
 
 
+MAX_HORIZON_YEARS = 15
+
+
+@dataclass(frozen=True)
+class Projection:
+    """How the year 1 saving is projected over the years that follow.
+
+    Year 1 is at the solved prices. From year 2, import and export prices rise
+    and savings fall with equipment degradation, each compounding yearly. Rates
+    are fractions: 0.02 is 2% a year. NPV discounts each year's saving from the end
+    of that year.
+    """
+
+    horizon_years: int = MAX_HORIZON_YEARS
+    price_rise_per_year: float = 0.02
+    savings_degradation_per_year: float = 0.01
+    discount_rate_per_year: float = 0.04
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.horizon_years <= MAX_HORIZON_YEARS:
+            raise ValueError(
+                f"horizon must be 1 to {MAX_HORIZON_YEARS} years, "
+                f"not {self.horizon_years}"
+            )
+
+
 @dataclass(frozen=True)
 class SizeResult:
-    """One solar and battery size: its cost, and what it does in year 1.
+    """One solar and battery size: its cost, year 1, and the years after.
 
     The bill is import cost less export income. The saving is the baseline's bill
     less this size's, the baseline being the same home with no solar or battery.
+    Net savings is the savings over the horizon less the capital cost. Payback is
+    undiscounted, and is None if the size does not pay back within the horizon.
     """
 
     capital_cost_gbp: float
     import_cost_gbp: float
     export_income_gbp: float
     annual_saving_gbp: float
+    net_savings_gbp: float
+    payback_years: float | None
+    npv_gbp: float
 
 
 def study_size(
@@ -62,28 +93,39 @@ def study_size(
     *,
     home: Home | None = None,
     cost_rates: CostRates | None = None,
+    projection: Projection | None = None,
 ) -> SizeResult:
     """Study one solar and battery size for a home."""
     if home is None:
         home = Home()
     if cost_rates is None:
         cost_rates = CostRates()
+    if projection is None:
+        projection = Projection()
     baseline = _solve(home, solar_size_kwp=0.0, battery_capacity_kwh=0.0)
     year = _solve(home, solar_size_kwp, battery_capacity_kwh)
+    capital_cost_gbp = _part_cost_gbp(
+        solar_size_kwp,
+        cost_rates.solar_install_gbp,
+        cost_rates.solar_gbp_per_kwp,
+    ) + _part_cost_gbp(
+        battery_capacity_kwh,
+        cost_rates.battery_install_gbp,
+        cost_rates.battery_gbp_per_kwh,
+    )
+    annual_saving_gbp = _bill_gbp(baseline) - _bill_gbp(year)
+    yearly_savings_gbp = _yearly_savings_gbp(annual_saving_gbp, projection)
     return SizeResult(
-        capital_cost_gbp=_part_cost_gbp(
-            solar_size_kwp,
-            cost_rates.solar_install_gbp,
-            cost_rates.solar_gbp_per_kwp,
-        )
-        + _part_cost_gbp(
-            battery_capacity_kwh,
-            cost_rates.battery_install_gbp,
-            cost_rates.battery_gbp_per_kwh,
-        ),
+        capital_cost_gbp=capital_cost_gbp,
         import_cost_gbp=year.import_cost_gbp,
         export_income_gbp=year.export_income_gbp,
-        annual_saving_gbp=_bill_gbp(baseline) - _bill_gbp(year),
+        annual_saving_gbp=annual_saving_gbp,
+        net_savings_gbp=sum(yearly_savings_gbp) - capital_cost_gbp,
+        payback_years=_payback_years(capital_cost_gbp, yearly_savings_gbp),
+        npv_gbp=_present_value_gbp(
+            yearly_savings_gbp, projection.discount_rate_per_year
+        )
+        - capital_cost_gbp,
     )
 
 
@@ -106,3 +148,40 @@ def _bill_gbp(year: YearResult) -> float:
 
 def _part_cost_gbp(size: float, install_gbp: float, gbp_per_unit: float) -> float:
     return install_gbp + size * gbp_per_unit if size > 0 else 0.0
+
+
+def _yearly_savings_gbp(
+    year_1_saving_gbp: float, projection: Projection
+) -> list[float]:
+    growth = (1 + projection.price_rise_per_year) * (
+        1 - projection.savings_degradation_per_year
+    )
+    return [
+        year_1_saving_gbp * growth**year for year in range(projection.horizon_years)
+    ]
+
+
+def _payback_years(
+    capital_cost_gbp: float, yearly_savings_gbp: Sequence[float]
+) -> float | None:
+    """Years until the savings cover the capital cost, each year's saving being
+    spread evenly over it.
+    """
+    if capital_cost_gbp <= 0:
+        return 0.0
+    unpaid_gbp = capital_cost_gbp
+    for full_years, saving_gbp in enumerate(yearly_savings_gbp):
+        if unpaid_gbp <= saving_gbp:
+            return full_years + unpaid_gbp / saving_gbp
+        unpaid_gbp -= saving_gbp
+    return None
+
+
+def _present_value_gbp(
+    yearly_savings_gbp: Sequence[float], discount_rate_per_year: float
+) -> float:
+    """What the savings are worth at the start, each arriving at its year's end."""
+    return sum(
+        saving_gbp / (1 + discount_rate_per_year) ** year
+        for year, saving_gbp in enumerate(yearly_savings_gbp, start=1)
+    )

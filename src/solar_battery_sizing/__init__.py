@@ -12,6 +12,7 @@ from solar_battery_sizing.profiles import Profiles, Season, read_profiles
 from solar_battery_sizing.study import (
     CostRates,
     Home,
+    Projection,
     SizeResult,
     study_size,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "Export",
     "Home",
     "Profiles",
+    "Projection",
     "Season",
     "SizeResult",
     "Solar",

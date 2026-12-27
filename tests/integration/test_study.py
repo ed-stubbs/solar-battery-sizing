@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -9,6 +10,7 @@ from solar_battery_sizing import (
     Export,
     Home,
     Profiles,
+    Projection,
     Season,
     read_profiles,
     solve_year,
@@ -123,3 +125,109 @@ def test_the_default_home_is_the_spec_one() -> None:
     assert bought_nothing.annual_saving_gbp == pytest.approx(0.0, abs=1e-6)
     # Ten kWp has surplus to sell, and is paid nothing for it.
     assert with_solar.export_income_gbp == 0.0
+
+
+# 2 kWp exporting 4.8 kWh a day at 15p, with nothing else going on.
+SELLING_HOME = home_with(
+    [0.0] * STEPS,
+    [0.1] * STEPS,
+    export=Export(price_gbp_per_kwh=0.15, limit_kw=5.0),
+)
+SELLING_SAVING_GBP = 365 * 4.8 * 0.15
+
+
+def costing(capital_cost_gbp: float) -> CostRates:
+    return CostRates(solar_install_gbp=capital_cost_gbp, solar_gbp_per_kwp=0.0)
+
+
+def test_each_years_saving_rises_with_prices_and_falls_with_degradation() -> None:
+    projection = Projection(
+        horizon_years=3,
+        price_rise_per_year=0.10,
+        savings_degradation_per_year=0.05,
+    )
+
+    result = study_size(
+        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+    )
+
+    growth = 1.10 * 0.95
+    savings_gbp = SELLING_SAVING_GBP * (1 + growth + growth**2)
+    assert result.net_savings_gbp == pytest.approx(savings_gbp - 500)
+
+
+def test_the_horizon_defaults_to_15_years_of_2_percent_rises_and_1_percent_fall() -> (
+    None
+):
+    result = study_size(2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500))
+
+    savings_gbp = SELLING_SAVING_GBP * sum((1.02 * 0.99) ** n for n in range(15))
+    assert result.net_savings_gbp == pytest.approx(savings_gbp - 500)
+
+
+@pytest.mark.parametrize("horizon_years", [0, 16])
+def test_a_horizon_outside_1_to_15_years_is_rejected(horizon_years: int) -> None:
+    with pytest.raises(ValueError, match="horizon"):
+        Projection(horizon_years=horizon_years)
+
+
+@pytest.mark.parametrize(
+    ("capital_cost_gbp", "payback_years"),
+    [
+        # Year 1 saves 262.80 and year 2 saves 262.80 * 1.10 = 289.08.
+        (131.40, 0.5),
+        (262.80 + 289.08 / 4, 1.25),
+    ],
+)
+def test_payback_is_undiscounted_and_counts_part_years(
+    capital_cost_gbp: float, payback_years: float
+) -> None:
+    projection = Projection(price_rise_per_year=0.10, savings_degradation_per_year=0.0)
+
+    result = study_size(
+        2.0,
+        0.0,
+        home=SELLING_HOME,
+        cost_rates=costing(capital_cost_gbp),
+        projection=projection,
+    )
+
+    assert result.payback_years == pytest.approx(payback_years)
+
+
+def test_a_size_that_does_not_pay_back_within_the_horizon_has_no_payback() -> None:
+    # Two years save at most about 530.
+    projection = Projection(horizon_years=2)
+
+    result = study_size(
+        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(600), projection=projection
+    )
+
+    assert result.payback_years is None
+
+
+@pytest.mark.parametrize("discount_rate_per_year", [None, 0.10])
+def test_npv_discounts_each_years_saving_from_the_end_of_that_year(
+    discount_rate_per_year: float | None,
+) -> None:
+    projection = Projection(
+        horizon_years=2,
+        price_rise_per_year=0.0,
+        savings_degradation_per_year=0.0,
+    )
+    if discount_rate_per_year is not None:
+        projection = replace(projection, discount_rate_per_year=discount_rate_per_year)
+
+    result = study_size(
+        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+    )
+
+    rate = 0.04 if discount_rate_per_year is None else discount_rate_per_year
+    savings_gbp = SELLING_SAVING_GBP / (1 + rate) + SELLING_SAVING_GBP / (1 + rate) ** 2
+    assert result.npv_gbp == pytest.approx(savings_gbp - 500)
+
+
+def test_a_size_that_costs_nothing_has_paid_back_from_the_start() -> None:
+    result = study_size(0.0, 0.0, home=SELLING_HOME)
+
+    assert result.payback_years == pytest.approx(0.0)
