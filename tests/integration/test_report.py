@@ -9,14 +9,17 @@ from solar_battery_sizing.report import main
 SMALL_GRID = ["--solar-kwp", "0", "4", "--battery-kwh", "0", "5"]
 
 
-def test_the_command_writes_every_heatmap_to_one_html_file(tmp_path: Path) -> None:
+def test_the_command_writes_every_chart_to_one_html_file(tmp_path: Path) -> None:
     path = tmp_path / "report.html"
 
     main([str(path), *SMALL_GRID])
 
     html = path.read_text(encoding="utf-8")
     assert html.startswith("<!DOCTYPE html>")
-    assert html.count("Plotly.newPlot(") == 8
+    # A heatmap and two line charts for each of the eight metrics.
+    assert html.count("Plotly.newPlot(") == 24
+    for axis in ("solar size", "battery capacity"):
+        assert f"against {axis}" in html
     for title in ("Capital cost (£)", "Payback (years)", "IRR (%)"):
         # Plotly escapes what is not ASCII in the figures.
         assert title.replace("£", "\\u00a3") in html

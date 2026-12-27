@@ -1,6 +1,9 @@
+from typing import Literal
+
+import plotly.graph_objects as go
 import pytest
 
-from solar_battery_sizing import Size, SizeResult, heatmaps
+from solar_battery_sizing import Size, SizeResult, heatmaps, line_charts
 
 
 def result(**changes: float | None) -> SizeResult:
@@ -114,3 +117,147 @@ def test_the_scale_of_a_metric_that_is_never_negative_starts_at_zero(
     trace = heatmaps(grid)["export_income_gbp"].data[0]
 
     assert (trace.zmin, trace.zmax) == (0.0, top_gbp)
+
+
+def numbered_grid() -> dict[Size, SizeResult]:
+    """Each size's capital cost says which size it is."""
+    return {
+        size(solar_size_kwp, battery_capacity_kwh): result(
+            capital_cost_gbp=10 * solar_size_kwp + battery_capacity_kwh
+        )
+        for solar_size_kwp in (4.0, 0.0)
+        for battery_capacity_kwh in (5.0, 2.0, 0.0)
+    }
+
+
+def shown_after_choosing(figure: go.Figure, choice: str) -> list[go.Scatter]:
+    """The traces left showing once the reader picks a fixed size."""
+    (menu,) = figure.layout.updatemenus
+    (button,) = [button for button in menu.buttons if button.label == choice]
+    visible = button.args[0]["visible"]
+    return [trace for trace, shown in zip(figure.data, visible, strict=True) if shown]
+
+
+@pytest.mark.parametrize(
+    ("varying", "choices", "choice", "x", "y"),
+    [
+        (
+            "solar",
+            ["Battery 0 kWh", "Battery 2 kWh", "Battery 5 kWh"],
+            "Battery 2 kWh",
+            [0, 4],
+            [2, 42],
+        ),
+        (
+            "battery",
+            ["Solar 0 kWp", "Solar 4 kWp"],
+            "Solar 4 kWp",
+            [0, 2, 5],
+            [40, 42, 45],
+        ),
+    ],
+)
+def test_the_reader_chooses_the_size_to_hold_fixed(
+    varying: Literal["solar", "battery"],
+    choices: list[str],
+    choice: str,
+    x: list[float],
+    y: list[float],
+) -> None:
+    figure = line_charts(numbered_grid(), varying=varying)["capital_cost_gbp"]
+
+    assert [button.label for button in figure.layout.updatemenus[0].buttons] == choices
+    line, _ = shown_after_choosing(figure, choice)
+    assert list(line.x) == pytest.approx(x)
+    assert list(line.y) == pytest.approx(y)
+
+
+def test_a_line_chart_starts_on_the_smallest_fixed_size() -> None:
+    figure = line_charts(numbered_grid(), varying="solar")["capital_cost_gbp"]
+
+    showing = [trace for trace in figure.data if trace.visible is not False]
+
+    assert showing == shown_after_choosing(figure, "Battery 0 kWh")
+
+
+@pytest.mark.parametrize(
+    ("varying", "varying_name", "axis"),
+    [
+        ("solar", "solar size", "Solar size (kWp)"),
+        ("battery", "battery capacity", "Battery capacity (kWh)"),
+    ],
+)
+def test_there_is_a_line_chart_per_metric_labelled_with_its_axes(
+    varying: Literal["solar", "battery"], varying_name: str, axis: str
+) -> None:
+    figures = line_charts({size(0.0, 0.0): result()}, varying=varying)
+
+    assert set(figures) == set(SizeResult.__dataclass_fields__)
+    assert figures["npv_gbp"].layout.title.text == f"NPV (£) against {varying_name}"
+    assert figures["npv_gbp"].layout.xaxis.title.text == axis
+    assert figures["npv_gbp"].layout.yaxis.title.text == "£"
+
+
+def test_irr_lines_are_percentages() -> None:
+    grid = {size(1.0, 0.0): result(irr_per_year=0.07)}
+
+    line, _ = line_charts(grid, varying="solar")["irr_per_year"].data
+
+    assert line.y[0] == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize(
+    ("metric", "label", "reason"),
+    [
+        ("payback_years", "never", "never pays back"),
+        ("irr_per_year", "none", "no IRR"),
+    ],
+)
+def test_a_line_has_a_gap_with_its_reason_where_the_metric_is_missing(
+    metric: str, label: str, reason: str
+) -> None:
+    grid = {
+        size(1.0, 0.0): result(**{metric: 0.0}),
+        size(2.0, 0.0): result(**{metric: None}),
+        size(3.0, 0.0): result(**{metric: 0.0}),
+    }
+
+    figure = line_charts(grid, varying="solar")[metric]
+    line, missing = figure.data
+
+    assert list(line.y) == pytest.approx([0.0, None, 0.0])
+    assert line.connectgaps is False
+    # The gap is marked at its size, on an axis of its own so as to read as no value.
+    assert list(missing.x) == pytest.approx([2.0])
+    assert list(missing.text) == [label]
+    assert missing.yaxis == "y2"
+    assert figure.layout.yaxis2.visible is False
+    assert reason in missing.hovertemplate
+
+
+def test_no_line_is_marked_as_best() -> None:
+    grid = {
+        size(1.0, 0.0): result(npv_gbp=-100.0),
+        size(2.0, 0.0): result(npv_gbp=900.0),
+    }
+
+    for figure in line_charts(grid, varying="solar").values():
+        assert not figure.layout.annotations
+        assert not figure.layout.shapes
+        line, _ = figure.data
+        assert isinstance(line.marker.size, int | None)
+        assert isinstance(line.marker.color, str | None)
+
+
+def test_neighbouring_gaps_share_one_label_so_that_labels_do_not_collide() -> None:
+    paybacks_years = [None, None, None, 9.0, None]
+    grid = {
+        size(solar_size_kwp, 0.0): result(payback_years=payback_years)
+        for solar_size_kwp, payback_years in enumerate(paybacks_years)
+    }
+
+    _, missing = line_charts(grid, varying="solar")["payback_years"].data
+
+    # Every gap is still marked, and can be hovered for its reason.
+    assert list(missing.x) == pytest.approx([0, 1, 2, 4])
+    assert list(missing.text) == ["", "never", "", "never"]

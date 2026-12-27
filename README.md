@@ -10,8 +10,9 @@ uv run solar-battery-report
 ```
 
 This studies the default home for solar 0-10 kW and battery 0-20 kWh, in steps of
-1, and writes a heatmap of every metric to `report.html`. It takes about 45 s on an
-Apple M2. Open the file in a browser; it works offline.
+1, and writes `report.html`: a heatmap of every metric across both sizes, then line
+charts of every metric against each size, with a menu to choose the size held fixed.
+It takes about 45 s on an Apple M2. Open the file in a browser; it works offline.
 
 Name another file as an argument, or give other sizes:
 
