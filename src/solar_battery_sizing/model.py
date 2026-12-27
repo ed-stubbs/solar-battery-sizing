@@ -17,7 +17,11 @@ POWER_KW_PER_KWH = 0.5
 
 @dataclass(frozen=True)
 class Battery:
+    """A battery. A power limit left unset is 0.5 kW per kWh of capacity."""
+
     capacity_kwh: float
+    charge_kw: float | None = None
+    discharge_kw: float | None = None
 
 
 @dataclass(frozen=True)
@@ -60,12 +64,16 @@ def solve_day(
 
     model = linopy.Model()
     grid_import_kw = model.add_variables(lower=0, coords=[steps], name="grid_import_kw")
-    power_kw = battery.capacity_kwh * POWER_KW_PER_KWH
+    default_kw = battery.capacity_kwh * POWER_KW_PER_KWH
+    max_charge_kw = default_kw if battery.charge_kw is None else battery.charge_kw
+    max_discharge_kw = (
+        default_kw if battery.discharge_kw is None else battery.discharge_kw
+    )
     charge_kw = model.add_variables(
-        lower=0, upper=power_kw, coords=[steps], name="charge_kw"
+        lower=0, upper=max_charge_kw, coords=[steps], name="charge_kw"
     )
     discharge_kw = model.add_variables(
-        lower=0, upper=power_kw, coords=[steps], name="discharge_kw"
+        lower=0, upper=max_discharge_kw, coords=[steps], name="discharge_kw"
     )
     stored_kwh = model.add_variables(
         lower=0, upper=battery.capacity_kwh, coords=[steps], name="stored_kwh"

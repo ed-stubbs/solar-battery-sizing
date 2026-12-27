@@ -96,3 +96,28 @@ def test_negative_import_prices_are_rejected() -> None:
 
     with pytest.raises(ValueError, match="negative"):
         solve_day([0.2] * STEPS, price_gbp_per_kwh, Battery(capacity_kwh=1.0))
+
+
+def test_a_set_charge_limit_replaces_the_default() -> None:
+    # One 9p step at 1 kW: 0.5 kWh in and 0.45 kWh out of the 5.875 kWh load.
+    load_kw = [0.0] + [0.25] * (STEPS - 1)
+    price_gbp_per_kwh = [0.09] + [0.30] * (STEPS - 1)
+
+    result = solve_day(
+        load_kw, price_gbp_per_kwh, Battery(capacity_kwh=4.0, charge_kw=1.0)
+    )
+
+    assert result.import_cost_gbp == pytest.approx(0.5 * 0.09 + 5.425 * 0.30)
+
+
+@pytest.mark.parametrize("limit_kw", [1.0, 3.0])
+def test_a_set_discharge_limit_replaces_the_default(limit_kw: float) -> None:
+    # Below and above the default of 2 kW for a 4 kWh battery.
+    load_kw = [0.0] * (STEPS - 1) + [10.0]
+    price_gbp_per_kwh = [0.09] * (STEPS - 1) + [0.30]
+
+    result = solve_day(
+        load_kw, price_gbp_per_kwh, Battery(capacity_kwh=4.0, discharge_kw=limit_kw)
+    )
+
+    assert result.grid_import_kw[-1] == pytest.approx(10.0 - limit_kw)
