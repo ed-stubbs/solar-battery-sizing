@@ -9,9 +9,9 @@ Add a fixed kWh of EV charging per day, met in full. The optimiser chooses when 
 
 ## Acceptance criteria
 
-- [ ] The full daily kWh is delivered, only between 23:00 and 07:00, at no more than 7 kW
-- [ ] Charging goes to the cheapest steps in that window
-- [ ] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
+- [x] The full daily kWh is delivered, only between 23:00 and 07:00, at no more than 7 kW
+- [x] Charging goes to the cheapest steps in that window
+- [x] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
 
 ## Comments
 

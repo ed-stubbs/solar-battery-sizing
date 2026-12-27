@@ -2,10 +2,12 @@ import math
 
 import pytest
 
-from solar_battery_sizing import Battery, Export, Solar, solve_day
+from solar_battery_sizing import Battery, EvCharging, Export, Solar, solve_day
 
 STEPS = 48
 CHEAP = range(12)
+# The half hours from 23:00 to 07:00; step 0 starts at midnight.
+EV_WINDOW = [*range(14), 46, 47]
 TOLERANCE = 1e-6
 
 
@@ -68,6 +70,7 @@ def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
         Battery(capacity_kwh=3.0),
         solar=solar,
         export=export,
+        ev=EvCharging(energy_kwh=12.0),
     )
 
     one_way = math.sqrt(0.9)  # the losses are split evenly
@@ -82,7 +85,7 @@ def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
         previous_kwh = result.stored_kwh[step - 1]  # step 0 follows the last step
 
         assert grid_kw + solar_kw + discharge_kw == pytest.approx(
-            load_kw[step] + charge_kw
+            load_kw[step] + charge_kw + result.ev_charge_kw[step]
         )
         assert stored_kwh - previous_kwh == pytest.approx(
             (charge_kw * one_way - discharge_kw / one_way) * 0.5, abs=TOLERANCE
@@ -386,3 +389,84 @@ def test_solar_is_stored_rather_than_exported_when_that_is_worth_more() -> None:
 
     assert result.import_cost_gbp == pytest.approx(0.0, abs=TOLERANCE)
     assert sum(result.grid_export_kw) * 0.5 == pytest.approx(2.0)
+
+
+def test_the_ev_gets_its_daily_energy_overnight_even_if_the_day_is_cheaper() -> None:
+    price_gbp_per_kwh = [0.30 if step in EV_WINDOW else 0.01 for step in range(STEPS)]
+
+    result = solve_day(
+        [0.0] * STEPS,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=10.0),
+    )
+
+    assert sum(result.ev_charge_kw) * 0.5 == pytest.approx(10.0)
+    assert result.import_cost_gbp == pytest.approx(10.0 * 0.30)
+    for step, ev_kw in enumerate(result.ev_charge_kw):
+        assert -TOLERANCE <= ev_kw <= 7.0 + TOLERANCE
+        if step not in EV_WINDOW:
+            assert ev_kw == pytest.approx(0.0, abs=TOLERANCE)
+
+
+def test_ev_charging_goes_to_the_cheapest_steps_in_the_window() -> None:
+    # 8 kWh at 7 kW: a full half hour (3.5 kWh) at 5p and at 6p, then 1 kWh at 10p.
+    price_gbp_per_kwh = [0.10] * STEPS
+    price_gbp_per_kwh[4] = 0.05
+    price_gbp_per_kwh[46] = 0.06
+
+    result = solve_day(
+        [0.0] * STEPS,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=8.0),
+    )
+
+    assert result.ev_charge_kw[4] == pytest.approx(7.0)
+    assert result.ev_charge_kw[46] == pytest.approx(7.0)
+    assert result.import_cost_gbp == pytest.approx(3.5 * 0.05 + 3.5 * 0.06 + 0.10)
+
+
+def test_the_whole_window_from_23_00_to_07_00_can_be_used() -> None:
+    # 7 kW for 8 hours is 56 kWh, which takes every step of the window.
+    result = solve_day(
+        [0.0] * STEPS,
+        [0.30] * STEPS,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=56.0),
+    )
+
+    assert result.ev_charge_kw == pytest.approx(
+        [7.0 if step in EV_WINDOW else 0.0 for step in range(STEPS)]
+    )
+
+
+def test_ev_charging_is_not_capped_where_export_pays_more_than_import() -> None:
+    # The import-or-export choice must leave room for the EV on top of the load.
+    result = solve_day(
+        [1.0] * STEPS,
+        [0.09] * STEPS,
+        Battery(capacity_kwh=0.0),
+        export=Export(price_gbp_per_kwh=0.15, limit_kw=10.0),
+        ev=EvCharging(energy_kwh=56.0),
+    )
+
+    assert result.import_cost_gbp == pytest.approx((24.0 + 56.0) * 0.09)
+
+
+@pytest.mark.parametrize(("energy_kwh", "charge_kw"), [(56.1, 7.0), (24.1, 3.0)])
+def test_more_ev_energy_than_the_window_can_deliver_is_rejected(
+    energy_kwh: float, charge_kw: float
+) -> None:
+    ev = EvCharging(energy_kwh=energy_kwh, charge_kw=charge_kw)
+
+    with pytest.raises(ValueError, match="EV"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), ev=ev)
+
+
+@pytest.mark.parametrize(("energy_kwh", "charge_kw"), [(-1.0, 7.0), (0.0, -1.0)])
+def test_negative_ev_charging_is_rejected(energy_kwh: float, charge_kw: float) -> None:
+    ev = EvCharging(energy_kwh=energy_kwh, charge_kw=charge_kw)
+
+    with pytest.raises(ValueError, match=r"EV.*negative"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), ev=ev)

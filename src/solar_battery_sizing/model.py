@@ -13,6 +13,8 @@ ROUND_TRIP_EFFICIENCY = 0.9
 # The losses are split evenly between charging and discharging.
 ONE_WAY_EFFICIENCY = math.sqrt(ROUND_TRIP_EFFICIENCY)
 POWER_KW_PER_KWH = 0.5
+# The EV can charge from 23:00 to 07:00. Step 0 starts at midnight.
+EV_WINDOW_STEPS = (*range(14), 46, 47)
 # Far too small to change what is worth doing. It only makes solar win over grid
 # import that costs nothing.
 IMPORT_TIE_BREAK_GBP_PER_KWH = 1e-6
@@ -49,6 +51,14 @@ class Export:
 
 
 @dataclass(frozen=True)
+class EvCharging:
+    """EV charging: the energy the car needs each day, and the charger's power."""
+
+    energy_kwh: float
+    charge_kw: float = 7.0
+
+
+@dataclass(frozen=True)
 class DayResult:
     """The best day found. Each tuple has one value per step.
 
@@ -65,6 +75,7 @@ class DayResult:
     solar_used_kw: tuple[float, ...]
     charge_kw: tuple[float, ...]
     discharge_kw: tuple[float, ...]
+    ev_charge_kw: tuple[float, ...]
     stored_kwh: tuple[float, ...]
 
 
@@ -75,15 +86,18 @@ def solve_day(
     *,
     solar: Solar | None = None,
     export: Export | None = None,
+    ev: EvCharging | None = None,
 ) -> DayResult:
-    """Meet the home load at the lowest cost of running the day.
+    """Meet the home load and charge the EV at the lowest cost of running the day.
 
     That cost is import cost, less export income, plus battery wear cost. Only
     solar can be exported, though the battery may supply the load while it is;
     with no `export`, none is.
 
-    All profiles hold one value per half hour of the day, and the day repeats:
-    the battery ends at the charge level it started with.
+    The EV gets its full energy between 23:00 and 07:00.
+
+    All profiles hold one value per half hour of the day, starting at midnight,
+    and the day repeats: the battery ends at the charge level it started with.
     """
     if not len(load_kw) == len(import_price_gbp_per_kwh) == STEPS_PER_DAY:
         raise ValueError(
@@ -112,6 +126,16 @@ def solve_day(
         export = Export(price_gbp_per_kwh=0.0, limit_kw=0.0)
     if export.price_gbp_per_kwh < 0 or export.limit_kw < 0:
         raise ValueError("the export price and limit must not be negative")
+    if ev is None:
+        ev = EvCharging(energy_kwh=0.0)
+    if ev.energy_kwh < 0 or ev.charge_kw < 0:
+        raise ValueError("the EV energy and charger power must not be negative")
+    window_kwh = ev.charge_kw * len(EV_WINDOW_STEPS) * STEP_HOURS
+    if ev.energy_kwh > window_kwh:
+        raise ValueError(
+            f"the EV can take at most {window_kwh:g} kWh between 23:00 and 07:00, "
+            f"got {ev.energy_kwh:g}"
+        )
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
     step_load_kw = pd.Series(list(load_kw), index=steps)
     step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
@@ -143,8 +167,18 @@ def solve_day(
         lower=0, upper=battery.capacity_kwh, coords=[steps], name="stored_kwh"
     )
 
+    step_max_ev_kw = pd.Series(0.0, index=steps)
+    step_max_ev_kw.iloc[list(EV_WINDOW_STEPS)] = ev.charge_kw
+    ev_charge_kw = model.add_variables(
+        lower=0, upper=step_max_ev_kw, coords=[steps], name="ev_charge_kw"
+    )
     model.add_constraints(
-        grid_import_kw + solar_used_kw + discharge_kw - charge_kw == step_load_kw,
+        ev_charge_kw.sum() * STEP_HOURS == ev.energy_kwh, name="ev_energy"
+    )
+
+    model.add_constraints(
+        grid_import_kw + solar_used_kw + discharge_kw - charge_kw - ev_charge_kw
+        == step_load_kw,
         name="balance",
     )
     # Only solar is exported, though the battery may run the home while it is sold.
@@ -160,7 +194,11 @@ def solve_day(
         exporting = model.add_variables(
             binary=True, coords=[export_pays_more_steps], name="exporting"
         )
-        max_import_kw = step_load_kw[export_pays_more_steps] + max_charge_kw
+        max_import_kw = (
+            step_load_kw[export_pays_more_steps]
+            + max_charge_kw
+            + step_max_ev_kw[export_pays_more_steps]
+        )
         model.add_constraints(
             grid_import_kw.sel(step=export_pays_more_steps) + exporting * max_import_kw
             <= max_import_kw,
@@ -212,6 +250,7 @@ def solve_day(
         solar_used_kw=_values(solar_used_kw),
         charge_kw=_values(charge_kw),
         discharge_kw=_values(discharge_kw),
+        ev_charge_kw=_values(ev_charge_kw),
         stored_kwh=_values(stored_kwh),
     )
 
