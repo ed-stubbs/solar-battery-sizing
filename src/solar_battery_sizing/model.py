@@ -41,17 +41,27 @@ class Solar:
 
 
 @dataclass(frozen=True)
+class Export:
+    """Grid export: a flat payment per kWh, and a limit on the power exported."""
+
+    price_gbp_per_kwh: float
+    limit_kw: float
+
+
+@dataclass(frozen=True)
 class DayResult:
     """The best day found. Each tuple has one value per step.
 
     `solar_used_kw` is the solar that supplies the load or charges the battery;
-    any generation above it goes unused. Charge and discharge are measured on the
-    home side of the battery, and `stored_kwh` is the level at the end of each
-    step.
+    any generation above that and `grid_export_kw` goes unused. Charge and
+    discharge are measured on the home side of the battery, and `stored_kwh` is
+    the level at the end of each step.
     """
 
     import_cost_gbp: float
+    export_income_gbp: float
     grid_import_kw: tuple[float, ...]
+    grid_export_kw: tuple[float, ...]
     solar_used_kw: tuple[float, ...]
     charge_kw: tuple[float, ...]
     discharge_kw: tuple[float, ...]
@@ -64,8 +74,12 @@ def solve_day(
     battery: Battery,
     *,
     solar: Solar | None = None,
+    export: Export | None = None,
 ) -> DayResult:
-    """Meet the home load at the lowest import cost plus battery wear cost.
+    """Meet the home load at the lowest cost of running the day.
+
+    That cost is import cost, less export income, plus battery wear cost. Only
+    solar beyond the home load can be exported; with no `export`, none is.
 
     All profiles hold one value per half hour of the day, and the day repeats:
     the battery ends at the charge level it started with.
@@ -93,6 +107,10 @@ def solve_day(
         kw_per_kwp < 0 for kw_per_kwp in solar.output_kw_per_kwp
     ):
         raise ValueError("solar size and output must not be negative")
+    if export is None:
+        export = Export(price_gbp_per_kwh=0.0, limit_kw=0.0)
+    if export.price_gbp_per_kwh < 0 or export.limit_kw < 0:
+        raise ValueError("the export price and limit must not be negative")
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
     step_load_kw = pd.Series(list(load_kw), index=steps)
     step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
@@ -111,6 +129,15 @@ def solve_day(
     solar_used_kw = model.add_variables(
         lower=0, upper=step_solar_kw, coords=[steps], name="solar_used_kw"
     )
+    # Only solar the load cannot take is exported. Otherwise the battery could run
+    # the home while the solar was sold, which is exporting from the battery.
+    surplus_solar_kw = (step_solar_kw - step_load_kw).clip(lower=0)
+    grid_export_kw = model.add_variables(
+        lower=0,
+        upper=surplus_solar_kw.clip(upper=export.limit_kw),
+        coords=[steps],
+        name="grid_export_kw",
+    )
     charge_kw = model.add_variables(
         lower=0, upper=max_charge_kw, coords=[steps], name="charge_kw"
     )
@@ -125,6 +152,30 @@ def solve_day(
         grid_import_kw + solar_used_kw + discharge_kw - charge_kw == step_load_kw,
         name="balance",
     )
+    model.add_constraints(
+        solar_used_kw + grid_export_kw <= step_solar_kw, name="solar_split"
+    )
+    # One meter cannot import and export at once. That only pays where export is
+    # worth more than import, so only those steps need the either/or choice.
+    export_pays_more_steps = steps[
+        step_price_gbp_per_kwh.lt(export.price_gbp_per_kwh).to_numpy()
+    ]
+    if len(export_pays_more_steps) > 0:
+        exporting = model.add_variables(
+            binary=True, coords=[export_pays_more_steps], name="exporting"
+        )
+        max_import_kw = step_load_kw[export_pays_more_steps] + max_charge_kw
+        model.add_constraints(
+            grid_import_kw.sel(step=export_pays_more_steps) + exporting * max_import_kw
+            <= max_import_kw,
+            name="import_or_export",
+        )
+        model.add_constraints(
+            grid_export_kw.sel(step=export_pays_more_steps)
+            - exporting * export.limit_kw
+            <= 0,
+            name="export_only_if_exporting",
+        )
     # `stored_kwh` is the level at the end of each step. Rolling it round makes the
     # first step follow the last, so the day ends at the level it started with.
     model.add_constraints(
@@ -138,12 +189,20 @@ def solve_day(
     import_cost_gbp = (grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)).sum()
     wear_cost_gbp = discharge_kw.sum() * (battery.wear_cost_gbp_per_kwh * STEP_HOURS)
     tie_break_gbp = grid_import_kw.sum() * (IMPORT_TIE_BREAK_GBP_PER_KWH * STEP_HOURS)
-    model.add_objective(import_cost_gbp + wear_cost_gbp + tie_break_gbp)
+    export_income_gbp = grid_export_kw.sum() * (export.price_gbp_per_kwh * STEP_HOURS)
+    model.add_objective(
+        import_cost_gbp - export_income_gbp + wear_cost_gbp + tie_break_gbp
+    )
 
     # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
     # applies `output_flag`.
     status, condition = model.solve(
-        solver_name="highs", io_api="lp", progress=False, output_flag=False
+        solver_name="highs",
+        io_api="lp",
+        progress=False,
+        output_flag=False,
+        # Where there is an either/or choice, solve it exactly.
+        mip_rel_gap=0.0,
     )
     if status != "ok":
         raise RuntimeError(f"solver did not find an optimum: {condition}")
@@ -151,7 +210,9 @@ def solve_day(
     return DayResult(
         # Not the objective value: that also holds the wear cost and tie-break.
         import_cost_gbp=float(import_cost_gbp.solution),
+        export_income_gbp=float(export_income_gbp.solution),
         grid_import_kw=_values(grid_import_kw),
+        grid_export_kw=_values(grid_export_kw),
         solar_used_kw=_values(solar_used_kw),
         charge_kw=_values(charge_kw),
         discharge_kw=_values(discharge_kw),
