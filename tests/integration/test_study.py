@@ -13,6 +13,7 @@ from solar_battery_sizing import (
     Profiles,
     Projection,
     Season,
+    Size,
     read_profiles,
     solve_year,
     study_grid,
@@ -32,7 +33,9 @@ from solar_battery_sizing import (
 def test_capital_cost_is_an_install_cost_plus_a_rate_for_each_part_bought(
     solar_size_kwp: float, battery_capacity_kwh: float, capital_cost_gbp: float
 ) -> None:
-    result = study_size(solar_size_kwp, battery_capacity_kwh)
+    result = study_size(
+        Size(solar_size_kwp=solar_size_kwp, battery_capacity_kwh=battery_capacity_kwh)
+    )
 
     assert result.capital_cost_gbp == pytest.approx(capital_cost_gbp)
 
@@ -45,7 +48,9 @@ def test_cost_rates_can_be_changed() -> None:
         battery_gbp_per_kwh=20.0,
     )
 
-    result = study_size(2.0, 3.0, cost_rates=cost_rates)
+    result = study_size(
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=3.0), cost_rates=cost_rates
+    )
 
     assert result.capital_cost_gbp == pytest.approx(100 + 20 + 200 + 60)
 
@@ -82,7 +87,7 @@ def test_the_bill_leaves_out_the_battery_wear_cost() -> None:
     # given the 90% round trip. Its wear cost is real to the optimiser only.
     home = home_with([0.0] * 12 + [0.25] * 36, [0.0] * STEPS)
 
-    result = study_size(0.0, 20.0, home=home)
+    result = study_size(Size(solar_size_kwp=0.0, battery_capacity_kwh=20.0), home=home)
 
     assert result.import_cost_gbp == pytest.approx(365 * 5 * 0.09)
     assert result.export_income_gbp == pytest.approx(0.0)
@@ -97,7 +102,7 @@ def test_export_income_comes_off_the_bill() -> None:
         export=Export(price_gbp_per_kwh=0.15, limit_kw=5.0),
     )
 
-    result = study_size(2.0, 0.0, home=home)
+    result = study_size(Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0), home=home)
 
     assert result.import_cost_gbp == pytest.approx(0.0, abs=1e-6)
     assert result.export_income_gbp == pytest.approx(365 * 4.8 * 0.15)
@@ -110,7 +115,7 @@ def test_the_baseline_charges_the_ev_overnight_at_the_cheapest_price() -> None:
     midday = [1.0 if step == 24 else 0.0 for step in range(STEPS)]
     home = home_with(midday, midday, ev=EvCharging(energy_kwh=6.0))
 
-    result = study_size(1.0, 0.0, home=home)
+    result = study_size(Size(solar_size_kwp=1.0, battery_capacity_kwh=0.0), home=home)
 
     assert result.import_cost_gbp == pytest.approx(365 * 6 * 0.09)
     assert result.annual_saving_gbp == pytest.approx(365 * 0.5 * 0.30)
@@ -120,8 +125,8 @@ def test_the_default_home_is_the_spec_one() -> None:
     profiles = read_profiles()
     year = solve_year(profiles, Battery(0.0), ev=EvCharging(energy_kwh=6.0))
 
-    bought_nothing = study_size(0.0, 0.0)
-    with_solar = study_size(10.0, 0.0)
+    bought_nothing = study_size(Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0))
+    with_solar = study_size(Size(solar_size_kwp=10.0, battery_capacity_kwh=0.0))
 
     assert bought_nothing.import_cost_gbp == pytest.approx(year.import_cost_gbp)
     assert bought_nothing.annual_saving_gbp == pytest.approx(0.0, abs=1e-6)
@@ -150,7 +155,10 @@ def test_each_years_saving_rises_with_prices_and_falls_with_degradation() -> Non
     )
 
     result = study_size(
-        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=costing(500),
+        projection=projection,
     )
 
     growth = 1.10 * 0.95
@@ -161,7 +169,11 @@ def test_each_years_saving_rises_with_prices_and_falls_with_degradation() -> Non
 def test_the_horizon_defaults_to_15_years_of_2_percent_rises_and_1_percent_fall() -> (
     None
 ):
-    result = study_size(2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500))
+    result = study_size(
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=costing(500),
+    )
 
     savings_gbp = SELLING_SAVING_GBP * sum((1.02 * 0.99) ** n for n in range(15))
     assert result.net_savings_gbp == pytest.approx(savings_gbp - 500)
@@ -187,8 +199,7 @@ def test_payback_is_undiscounted_and_counts_part_years(
     projection = Projection(price_rise_per_year=0.10, savings_degradation_per_year=0.0)
 
     result = study_size(
-        2.0,
-        0.0,
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
         home=SELLING_HOME,
         cost_rates=costing(capital_cost_gbp),
         projection=projection,
@@ -202,7 +213,10 @@ def test_a_size_that_does_not_pay_back_within_the_horizon_has_no_payback() -> No
     projection = Projection(horizon_years=2)
 
     result = study_size(
-        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(600), projection=projection
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=costing(600),
+        projection=projection,
     )
 
     assert result.payback_years is None
@@ -221,7 +235,10 @@ def test_npv_discounts_each_years_saving_from_the_end_of_that_year(
         projection = replace(projection, discount_rate_per_year=discount_rate_per_year)
 
     result = study_size(
-        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=costing(500),
+        projection=projection,
     )
 
     rate = 0.04 if discount_rate_per_year is None else discount_rate_per_year
@@ -230,7 +247,9 @@ def test_npv_discounts_each_years_saving_from_the_end_of_that_year(
 
 
 def test_a_size_that_costs_nothing_has_paid_back_from_the_start() -> None:
-    result = study_size(0.0, 0.0, home=SELLING_HOME)
+    result = study_size(
+        Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0), home=SELLING_HOME
+    )
 
     assert result.payback_years == pytest.approx(0.0)
 
@@ -238,13 +257,14 @@ def test_a_size_that_costs_nothing_has_paid_back_from_the_start() -> None:
 def test_irr_is_the_discount_rate_at_which_npv_is_zero() -> None:
     cost_rates = costing(2000)
     irr_per_year = study_size(
-        2.0, 0.0, home=SELLING_HOME, cost_rates=cost_rates
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=cost_rates,
     ).irr_per_year
     assert irr_per_year is not None
 
     result = study_size(
-        2.0,
-        0.0,
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
         home=SELLING_HOME,
         cost_rates=cost_rates,
         projection=Projection(discount_rate_per_year=irr_per_year),
@@ -258,7 +278,10 @@ def test_a_size_that_loses_money_but_saves_something_has_a_negative_irr() -> Non
     projection = Projection(horizon_years=1)
 
     result = study_size(
-        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+        Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0),
+        home=SELLING_HOME,
+        cost_rates=costing(500),
+        projection=projection,
     )
 
     assert result.net_savings_gbp < 0
@@ -266,7 +289,9 @@ def test_a_size_that_loses_money_but_saves_something_has_a_negative_irr() -> Non
 
 
 def test_a_size_that_costs_nothing_has_no_irr() -> None:
-    result = study_size(0.0, 0.0, home=SELLING_HOME)
+    result = study_size(
+        Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0), home=SELLING_HOME
+    )
 
     assert result.irr_per_year is None
 
@@ -275,7 +300,7 @@ def test_a_size_that_saves_nothing_has_no_irr() -> None:
     # Surplus solar with no load to cover and no export payment.
     home = home_with([0.0] * STEPS, [0.1] * STEPS)
 
-    result = study_size(2.0, 0.0, home=home)
+    result = study_size(Size(solar_size_kwp=2.0, battery_capacity_kwh=0.0), home=home)
 
     assert result.capital_cost_gbp > 0
     assert result.annual_saving_gbp == pytest.approx(0.0, abs=1e-6)
@@ -293,14 +318,13 @@ def test_every_size_in_a_grid_matches_that_size_studied_on_its_own() -> None:
         projection=projection,
     )
 
-    assert set(grid) == {(0.0, 0.0), (0.0, 5.0), (4.0, 0.0), (4.0, 5.0)}
-    for (solar_size_kwp, battery_capacity_kwh), result in grid.items():
-        alone = study_size(
-            solar_size_kwp,
-            battery_capacity_kwh,
-            cost_rates=cost_rates,
-            projection=projection,
-        )
+    assert set(grid) == {
+        Size(solar_size_kwp=solar, battery_capacity_kwh=battery)
+        for solar in (0.0, 4.0)
+        for battery in (0.0, 5.0)
+    }
+    for size, result in grid.items():
+        alone = study_size(size, cost_rates=cost_rates, projection=projection)
         assert asdict(result) == pytest.approx(asdict(alone), abs=1e-6)
 
 
@@ -329,10 +353,14 @@ def test_the_baseline_is_solved_once_for_the_whole_grid(
 def test_solar_runs_from_0_to_10_kwp_in_steps_of_1_by_default() -> None:
     grid = study_grid(battery_capacities_kwh=[0.0], home=SELLING_HOME)
 
-    assert sorted(grid) == [(float(solar), 0.0) for solar in range(11)]
+    assert sorted(grid) == [
+        Size(solar_size_kwp=solar, battery_capacity_kwh=0.0) for solar in range(11)
+    ]
 
 
 def test_battery_runs_from_0_to_20_kwh_in_steps_of_1_by_default() -> None:
     grid = study_grid(solar_sizes_kwp=[0.0], home=SELLING_HOME)
 
-    assert sorted(grid) == [(0.0, float(battery)) for battery in range(21)]
+    assert sorted(grid) == [
+        Size(solar_size_kwp=0.0, battery_capacity_kwh=battery) for battery in range(21)
+    ]

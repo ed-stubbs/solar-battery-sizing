@@ -30,6 +30,14 @@ class Home:
     ev: EvCharging | None = DEFAULT_EV
 
 
+@dataclass(frozen=True, order=True, kw_only=True)
+class Size:
+    """The solar and battery fitted to the home. Zero means none of that part."""
+
+    solar_size_kwp: float
+    battery_capacity_kwh: float
+
+
 @dataclass(frozen=True)
 class CostRates:
     """Installed prices including VAT, paid in cash.
@@ -95,8 +103,7 @@ class SizeResult:
 
 
 def study_size(
-    solar_size_kwp: float,
-    battery_capacity_kwh: float,
+    size: Size,
     *,
     home: Home | None = None,
     cost_rates: CostRates | None = None,
@@ -104,13 +111,13 @@ def study_size(
 ) -> SizeResult:
     """Study one solar and battery size for a home."""
     grid = study_grid(
-        solar_sizes_kwp=[solar_size_kwp],
-        battery_capacities_kwh=[battery_capacity_kwh],
+        solar_sizes_kwp=[size.solar_size_kwp],
+        battery_capacities_kwh=[size.battery_capacity_kwh],
         home=home,
         cost_rates=cost_rates,
         projection=projection,
     )
-    return grid[solar_size_kwp, battery_capacity_kwh]
+    return grid[size]
 
 
 def study_grid(
@@ -120,11 +127,11 @@ def study_grid(
     home: Home | None = None,
     cost_rates: CostRates | None = None,
     projection: Projection | None = None,
-) -> dict[tuple[float, float], SizeResult]:
+) -> dict[Size, SizeResult]:
     """Study every pairing of the solar and battery sizes for a home.
 
-    The results are keyed by (solar size in kWp, battery capacity in kWh). The
-    default grid takes about 45 s on an Apple M2.
+    The results are keyed by size. The default grid takes about 45 s on an
+    Apple M2.
     """
     if home is None:
         home = Home()
@@ -132,25 +139,27 @@ def study_grid(
         cost_rates = CostRates()
     if projection is None:
         projection = Projection()
-    baseline = _solve(home, solar_size_kwp=0.0, battery_capacity_kwh=0.0)
+    baseline = _solve(home, Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0))
     # Battery outermost: the kept model is slow to change the battery's power.
+    sizes = [
+        Size(solar_size_kwp=solar_size_kwp, battery_capacity_kwh=battery_capacity_kwh)
+        for battery_capacity_kwh in battery_capacities_kwh
+        for solar_size_kwp in solar_sizes_kwp
+    ]
     return {
-        (solar_size_kwp, battery_capacity_kwh): _size_result(
-            solar_size_kwp,
-            battery_capacity_kwh,
-            year=_solve(home, solar_size_kwp, battery_capacity_kwh),
+        size: _size_result(
+            size,
+            year=_solve(home, size),
             baseline=baseline,
             cost_rates=cost_rates,
             projection=projection,
         )
-        for battery_capacity_kwh in battery_capacities_kwh
-        for solar_size_kwp in solar_sizes_kwp
+        for size in sizes
     }
 
 
 def _size_result(
-    solar_size_kwp: float,
-    battery_capacity_kwh: float,
+    size: Size,
     *,
     year: YearResult,
     baseline: YearResult,
@@ -158,11 +167,11 @@ def _size_result(
     projection: Projection,
 ) -> SizeResult:
     capital_cost_gbp = _part_cost_gbp(
-        solar_size_kwp,
+        size.solar_size_kwp,
         cost_rates.solar_install_gbp,
         cost_rates.solar_gbp_per_kwp,
     ) + _part_cost_gbp(
-        battery_capacity_kwh,
+        size.battery_capacity_kwh,
         cost_rates.battery_install_gbp,
         cost_rates.battery_gbp_per_kwh,
     )
@@ -183,13 +192,11 @@ def _size_result(
     )
 
 
-def _solve(
-    home: Home, solar_size_kwp: float, battery_capacity_kwh: float
-) -> YearResult:
+def _solve(home: Home, size: Size) -> YearResult:
     return solve_year(
         home.profiles,
-        Battery(capacity_kwh=battery_capacity_kwh),
-        solar_size_kwp=solar_size_kwp,
+        Battery(capacity_kwh=size.battery_capacity_kwh),
+        solar_size_kwp=size.solar_size_kwp,
         import_price_gbp_per_kwh=home.import_price_gbp_per_kwh,
         export=home.export,
         ev=home.ev,
