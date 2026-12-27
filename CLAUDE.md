@@ -8,6 +8,10 @@ A small optimisation model of domestic power use (UK home, GBP), used to size a 
 
 The study and the frontend both drive the model, so keep it callable as a library (parameters in, results out) and small enough to re-solve live.
 
+## Coding standards
+
+Before writing or reviewing code or tests, read `CODING_STANDARDS.md`.
+
 ## Agent skills
 
 ### Issue tracker
