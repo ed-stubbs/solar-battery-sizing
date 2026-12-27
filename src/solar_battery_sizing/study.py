@@ -51,6 +51,16 @@ class CostRates:
     battery_install_gbp: float = 1000.0
     battery_gbp_per_kwh: float = 400.0
 
+    def __post_init__(self) -> None:
+        for name, value_gbp in (
+            ("solar install price", self.solar_install_gbp),
+            ("solar rate", self.solar_gbp_per_kwp),
+            ("battery install price", self.battery_install_gbp),
+            ("battery rate", self.battery_gbp_per_kwh),
+        ):
+            if value_gbp < 0:
+                raise ValueError(f"the {name} must not be negative")
+
 
 MAX_HORIZON_YEARS = 15
 # A year 1 saving below this counts as none: it is solver noise.
@@ -78,6 +88,13 @@ class Projection:
                 f"horizon must be 1 to {MAX_HORIZON_YEARS} years, "
                 f"not {self.horizon_years}"
             )
+        # At -100% nothing is left of a price, and a discount divides by zero.
+        if self.price_rise_per_year <= -1:
+            raise ValueError("the price rise must be above -100% a year")
+        if not 0 <= self.savings_degradation_per_year <= 1:
+            raise ValueError("savings degradation must be 0% to 100% a year")
+        if self.discount_rate_per_year <= -1:
+            raise ValueError("the discount rate must be above -100% a year")
 
 
 @dataclass(frozen=True)

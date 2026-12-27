@@ -55,6 +55,36 @@ def test_cost_rates_can_be_changed() -> None:
     assert result.capital_cost_gbp == pytest.approx(100 + 20 + 200 + 60)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "solar_install_gbp",
+        "solar_gbp_per_kwp",
+        "battery_install_gbp",
+        "battery_gbp_per_kwh",
+    ],
+)
+def test_a_negative_cost_is_rejected(name: str) -> None:
+    with pytest.raises(ValueError, match="must not be negative"):
+        replace(CostRates(), **{name: -1.0})
+
+
+@pytest.mark.parametrize(
+    ("name", "rate_per_year"),
+    [
+        ("price_rise_per_year", -1.0),
+        ("savings_degradation_per_year", -0.01),
+        ("savings_degradation_per_year", 1.01),
+        ("discount_rate_per_year", -1.0),
+    ],
+)
+def test_a_rate_that_cannot_be_projected_is_rejected(
+    name: str, rate_per_year: float
+) -> None:
+    with pytest.raises(ValueError, match="a year"):
+        replace(Projection(), **{name: rate_per_year})
+
+
 STEPS = 48
 # 9p for six hours from midnight, then 30p.
 TWO_RATE_GBP_PER_KWH = (*[0.09] * 12, *[0.30] * 36)

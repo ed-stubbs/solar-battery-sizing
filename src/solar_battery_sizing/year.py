@@ -24,13 +24,23 @@ DAYS_IN_SEASON = {
 OVERNIGHT_PRICE_GBP_PER_KWH = 0.09  # 23:00 to 07:00
 DAY_PRICE_GBP_PER_KWH = 0.25
 PEAK_PRICE_GBP_PER_KWH = 0.35  # 16:00 to 19:00
-# One price per half hour, starting at midnight.
-DEFAULT_IMPORT_PRICE_GBP_PER_KWH = (
-    *[OVERNIGHT_PRICE_GBP_PER_KWH] * 14,  # 00:00
-    *[DAY_PRICE_GBP_PER_KWH] * 18,  # 07:00
-    *[PEAK_PRICE_GBP_PER_KWH] * 6,  # 16:00
-    *[DAY_PRICE_GBP_PER_KWH] * 8,  # 19:00
-    *[OVERNIGHT_PRICE_GBP_PER_KWH] * 2,  # 23:00
+
+
+def import_prices(
+    cheap_gbp_per_kwh: float, day_gbp_per_kwh: float, peak_gbp_per_kwh: float
+) -> tuple[float, ...]:
+    """A day's import prices: one per half hour, starting at midnight."""
+    return (
+        *[cheap_gbp_per_kwh] * 14,  # 00:00
+        *[day_gbp_per_kwh] * 18,  # 07:00
+        *[peak_gbp_per_kwh] * 6,  # 16:00
+        *[day_gbp_per_kwh] * 8,  # 19:00
+        *[cheap_gbp_per_kwh] * 2,  # 23:00
+    )
+
+
+DEFAULT_IMPORT_PRICE_GBP_PER_KWH = import_prices(
+    OVERNIGHT_PRICE_GBP_PER_KWH, DAY_PRICE_GBP_PER_KWH, PEAK_PRICE_GBP_PER_KWH
 )
 
 

@@ -12,7 +12,16 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import solar_battery_sizing
-from solar_battery_sizing import Size, study_size
+from solar_battery_sizing import (
+    EvCharging,
+    Export,
+    Home,
+    Projection,
+    Size,
+    SizeResult,
+    import_prices,
+    study_size,
+)
 
 APP = Path(solar_battery_sizing.__file__).with_name("app.py")
 
@@ -183,3 +192,173 @@ def test_the_command_starts_the_app() -> None:
     finally:
         server.terminate()
         server.wait(timeout=30)
+
+
+def number_inputs(app: AppTest) -> dict[str, float | None]:
+    return {box.label: box.value for box in app.sidebar.number_input}
+
+
+def set_inputs(app: AppTest, values: dict[str, float | None]) -> AppTest:
+    """Type a value into each of the sidebar's boxes, by its label."""
+    boxes = {box.label: box for box in app.sidebar.number_input}
+    for label, value in values.items():
+        boxes[label].set_value(value)
+    return app.run()
+
+
+STARTING_INPUTS = {
+    "Cheap (£/kWh)": 0.09,
+    "Day (£/kWh)": 0.25,
+    "Peak (£/kWh)": 0.35,
+    "Export price (£/kWh)": 0.0,
+    "Export limit (kW)": 3.68,
+    "EV charging (kWh a day)": 6.0,
+    "Solar install (£)": 1500.0,
+    "Solar rate (£/kWp)": 900.0,
+    "Battery install (£)": 1000.0,
+    "Battery rate (£/kWh)": 400.0,
+    "Price rise (% a year)": 2.0,
+    "Savings degradation (% a year)": 1.0,
+    "Discount rate (% a year)": 4.0,
+    "Horizon (years)": 15,
+}
+
+
+def test_the_prices_export_ev_and_finance_inputs_start_at_the_defaults() -> None:
+    assert number_inputs(run_app()) == pytest.approx(STARTING_INPUTS)
+
+
+def shown_figures(result: SizeResult) -> dict[str, str]:
+    """A result's year 1 figures, as the page writes them."""
+    return {
+        "Import cost, year 1": f"£{result.import_cost_gbp:,.0f}",
+        "Export income, year 1": f"£{result.export_income_gbp:,.0f}",
+        "Annual saving, year 1": f"£{result.annual_saving_gbp:,.0f}",
+    }
+
+
+@pytest.mark.parametrize(
+    ("values", "home"),
+    [
+        (
+            {"Cheap (£/kWh)": 0.05, "Day (£/kWh)": 0.3, "Peak (£/kWh)": 0.6},
+            Home(import_price_gbp_per_kwh=import_prices(0.05, 0.3, 0.6)),
+        ),
+        (
+            {"Export price (£/kWh)": 0.15, "Export limit (kW)": 1.0},
+            Home(export=Export(price_gbp_per_kwh=0.15, limit_kw=1.0)),
+        ),
+        ({"EV charging (kWh a day)": 20.0}, Home(ev=EvCharging(energy_kwh=20.0))),
+    ],
+)
+def test_the_tariff_export_and_ev_inputs_reach_the_results(
+    values: dict[str, float | None], home: Home
+) -> None:
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    expected = shown_figures(study_size(size, home=home))
+    assert expected != shown_figures(study_size(size))
+
+    after = shown(set_inputs(run_app(), values))
+
+    assert expected.items() <= after.items()
+
+
+def test_the_install_prices_and_rates_set_the_capital_cost() -> None:
+    app = set_inputs(
+        run_app(),
+        {
+            "Solar install (£)": 1000.0,
+            "Solar rate (£/kWp)": 500.0,
+            "Battery install (£)": 200.0,
+            "Battery rate (£/kWh)": 100.0,
+        },
+    )
+
+    assert shown(app)["Capital cost"] == "£3,700"  # 1000 + 4*500 + 200 + 5*100
+
+
+def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
+    projection = Projection(
+        horizon_years=10,
+        price_rise_per_year=0.05,
+        savings_degradation_per_year=0.03,
+        discount_rate_per_year=0.015,
+    )
+    result = study_size(
+        Size(solar_size_kwp=4, battery_capacity_kwh=5), projection=projection
+    )
+
+    app = set_inputs(
+        run_app(),
+        {
+            "Horizon (years)": 10,
+            "Price rise (% a year)": 5.0,
+            "Savings degradation (% a year)": 3.0,
+            "Discount rate (% a year)": 1.5,
+        },
+    )
+
+    # Over 10 years this size does not earn back what it cost.
+    assert shown(app)["Net savings"] == f"-£{-result.net_savings_gbp:,.0f}"
+    assert shown(app)["NPV"] == f"-£{-result.npv_gbp:,.0f}"
+    assert savings_chart(app)["Cumulative savings"] == pytest.approx(
+        list(accumulate(result.yearly_savings_gbp, initial=0))
+    )
+    assert any(
+        "over 10 years, NPV at a 1.5% discount rate" in caption.value
+        for caption in app.caption
+    )
+
+
+def test_reset_to_defaults_restores_every_input() -> None:
+    app = run_app()
+    before = shown(app)
+    set_inputs(app, {"Peak (£/kWh)": 0.5, "Horizon (years)": 5})
+
+    app.sidebar.button[0].click().run()
+
+    assert number_inputs(app) == pytest.approx(STARTING_INPUTS)
+    assert shown(app) == before
+
+
+@pytest.mark.parametrize(
+    ("label", "value", "message"),
+    [
+        ("Day (£/kWh)", -0.1, "import prices must not be negative"),
+        ("Export price (£/kWh)", -0.1, "export price and limit must not be negative"),
+        ("Export limit (kW)", -1.0, "export price and limit must not be negative"),
+        ("EV charging (kWh a day)", -1.0, "EV energy"),
+        ("EV charging (kWh a day)", 60.0, "at most 56 kWh"),
+        ("Solar install (£)", -1.0, "solar install price must not be negative"),
+        ("Solar rate (£/kWp)", -1.0, "solar rate must not be negative"),
+        ("Battery install (£)", -1.0, "battery install price must not be negative"),
+        ("Battery rate (£/kWh)", -1.0, "battery rate must not be negative"),
+        ("Price rise (% a year)", -100.0, "price rise must be above -100%"),
+        ("Savings degradation (% a year)", -1.0, "degradation must be 0% to 100%"),
+        ("Savings degradation (% a year)", 101.0, "degradation must be 0% to 100%"),
+        ("Discount rate (% a year)", -100.0, "discount rate must be above -100%"),
+        ("Horizon (years)", 0, "horizon must be 1 to 15 years"),
+        ("Horizon (years)", 16, "horizon must be 1 to 15 years"),
+        ("Cheap (£/kWh)", None, "Type a number for Cheap (£/kWh)"),
+        ("Horizon (years)", None, "Type a number for Horizon (years)"),
+        ("Cheap (£/kWh)", 1e20, "Cheap (£/kWh) is too large"),
+        ("Price rise (% a year)", 1e25, "Price rise (% a year) is too large"),
+        ("Solar install (£)", 1e300, "Solar install (£) is too large"),
+    ],
+)
+def test_an_invalid_value_shows_what_to_change_in_place_of_results(
+    label: str, value: float | None, message: str
+) -> None:
+    app = set_inputs(run_app(), {label: value})
+
+    assert not app.exception
+    assert message in app.error[0].value
+    assert not app.metric
+    assert not app.table
+    assert not app.get("plotly_chart")
+
+    # Putting the value right brings the results back.
+    set_inputs(app, {label: STARTING_INPUTS[label]})
+
+    assert not app.error
+    assert app.metric

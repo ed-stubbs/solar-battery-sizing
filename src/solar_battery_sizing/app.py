@@ -9,28 +9,10 @@ import streamlit as st
 
 from solar_battery_sizing.charts import cumulative_savings_chart
 from solar_battery_sizing.metrics import METRICS, Metric
-from solar_battery_sizing.study import Projection, Size, SizeResult, study_size
+from solar_battery_sizing.sidebar import read_inputs
+from solar_battery_sizing.study import Projection, SizeResult, study_size
 
-_DEFAULT_SIZES = {"solar_kwp": 4, "battery_kwh": 5}
 _COLUMNS = 4
-
-
-def _reset() -> None:
-    st.session_state.update(_DEFAULT_SIZES)
-
-
-def _chosen_size() -> Size:
-    """The size set in the sidebar."""
-    # Set through the session alone, so that resetting can put them back.
-    for key, default in _DEFAULT_SIZES.items():
-        st.session_state.setdefault(key, default)
-    with st.sidebar:
-        solar_size_kwp = st.slider("Solar (kWp)", 0, 10, key="solar_kwp")
-        battery_capacity_kwh = st.slider("Battery (kWh)", 0, 20, key="battery_kwh")
-        st.button("Reset to defaults", on_click=_reset)
-    return Size(
-        solar_size_kwp=solar_size_kwp, battery_capacity_kwh=battery_capacity_kwh
-    )
 
 
 def _pounds(value_gbp: float, number_format: str = ",.0f") -> str:
@@ -74,9 +56,7 @@ def _show_comparison(result: SizeResult) -> None:
     st.caption("The baseline is the same home with no solar or battery.")
 
 
-def _show(size: Size) -> None:
-    projection = Projection()
-    result = study_size(size, projection=projection)
+def _show(result: SizeResult, projection: Projection) -> None:
     metrics = list(METRICS.values())
     for start in range(0, len(metrics), _COLUMNS):
         row = metrics[start : start + _COLUMNS]
@@ -87,9 +67,11 @@ def _show(size: Size) -> None:
                 # Only the first letter: `capitalize` would turn IRR into Irr.
                 reason = metric.missing_reason
                 column.caption(reason[0].upper() + reason[1:])
+    horizon_years = projection.horizon_years
     st.caption(
-        f"Net savings, payback, NPV and IRR are over {projection.horizon_years} years, "
-        f"NPV at a {projection.discount_rate_per_year:.0%} discount rate. "
+        f"Net savings, payback, NPV and IRR are over {horizon_years} "
+        f"year{'' if horizon_years == 1 else 's'}, NPV at a "
+        f"{100 * projection.discount_rate_per_year:g}% discount rate. "
         "Costs and rates are placeholders, not researched values."
     )
     _show_comparison(result)
@@ -98,4 +80,15 @@ def _show(size: Size) -> None:
 
 st.set_page_config(page_title="Solar and battery sizing", layout="wide")
 st.title("Solar and battery sizing")
-_show(_chosen_size())
+try:
+    inputs = read_inputs()
+    result = study_size(
+        inputs.size,
+        home=inputs.home,
+        cost_rates=inputs.cost_rates,
+        projection=inputs.projection,
+    )
+except ValueError as error:
+    st.error(str(error))
+else:
+    _show(result, inputs.projection)

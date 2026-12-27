@@ -27,6 +27,7 @@ from solar_battery_sizing.year import (
     DAYS_IN_SEASON,
     DEFAULT_IMPORT_PRICE_GBP_PER_KWH,
     YearResult,
+    import_prices,
     solve_year,
 )
 
@@ -48,6 +49,7 @@ __all__ = [
     "YearResult",
     "cumulative_savings_chart",
     "heatmaps",
+    "import_prices",
     "line_charts",
     "read_profiles",
     "solve_day",
