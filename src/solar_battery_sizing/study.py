@@ -43,6 +43,8 @@ class CostRates:
 
 
 MAX_HORIZON_YEARS = 15
+# A year 1 saving below this counts as none: it is solver noise.
+_MIN_SAVING_GBP = 0.005
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,8 @@ class SizeResult:
     less this size's, the baseline being the same home with no solar or battery.
     Net savings is the savings over the horizon less the capital cost. Payback is
     undiscounted, and is None if the size does not pay back within the horizon.
+    IRR is the yearly discount rate, as a fraction, at which the NPV is zero, and
+    is None if the capital cost is zero or year 1 saves nothing.
     """
 
     capital_cost_gbp: float
@@ -85,6 +89,7 @@ class SizeResult:
     net_savings_gbp: float
     payback_years: float | None
     npv_gbp: float
+    irr_per_year: float | None
 
 
 def study_size(
@@ -126,6 +131,7 @@ def study_size(
             yearly_savings_gbp, projection.discount_rate_per_year
         )
         - capital_cost_gbp,
+        irr_per_year=_irr_per_year(capital_cost_gbp, yearly_savings_gbp),
     )
 
 
@@ -185,3 +191,31 @@ def _present_value_gbp(
         saving_gbp / (1 + discount_rate_per_year) ** year
         for year, saving_gbp in enumerate(yearly_savings_gbp, start=1)
     )
+
+
+def _irr_per_year(
+    capital_cost_gbp: float, yearly_savings_gbp: Sequence[float]
+) -> float | None:
+    """The discount rate at which the savings are worth the capital cost, or
+    None if there is no such rate to speak of.
+
+    Found by bisecting on the discount factor, 1 / (1 + rate): the savings are
+    worth more the larger it is, from nothing at zero without limit.
+    """
+    if capital_cost_gbp <= 0 or yearly_savings_gbp[0] < _MIN_SAVING_GBP:
+        return None
+    low_factor, high_factor = 0.0, 1.0
+    while (
+        _present_value_gbp(yearly_savings_gbp, 1 / high_factor - 1) < capital_cost_gbp
+    ):
+        high_factor *= 2
+    # Halve until there is no float left between the two.
+    while low_factor < (middle_factor := (low_factor + high_factor) / 2) < high_factor:
+        if (
+            _present_value_gbp(yearly_savings_gbp, 1 / middle_factor - 1)
+            < capital_cost_gbp
+        ):
+            low_factor = middle_factor
+        else:
+            high_factor = middle_factor
+    return 1 / high_factor - 1

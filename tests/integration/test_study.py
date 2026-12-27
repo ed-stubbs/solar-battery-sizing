@@ -231,3 +231,50 @@ def test_a_size_that_costs_nothing_has_paid_back_from_the_start() -> None:
     result = study_size(0.0, 0.0, home=SELLING_HOME)
 
     assert result.payback_years == pytest.approx(0.0)
+
+
+def test_irr_is_the_discount_rate_at_which_npv_is_zero() -> None:
+    cost_rates = costing(2000)
+    irr_per_year = study_size(
+        2.0, 0.0, home=SELLING_HOME, cost_rates=cost_rates
+    ).irr_per_year
+    assert irr_per_year is not None
+
+    result = study_size(
+        2.0,
+        0.0,
+        home=SELLING_HOME,
+        cost_rates=cost_rates,
+        projection=Projection(discount_rate_per_year=irr_per_year),
+    )
+
+    assert result.npv_gbp == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_size_that_loses_money_but_saves_something_has_a_negative_irr() -> None:
+    # One year's saving of 262.80 against 500 spent.
+    projection = Projection(horizon_years=1)
+
+    result = study_size(
+        2.0, 0.0, home=SELLING_HOME, cost_rates=costing(500), projection=projection
+    )
+
+    assert result.net_savings_gbp < 0
+    assert result.irr_per_year == pytest.approx(SELLING_SAVING_GBP / 500 - 1)
+
+
+def test_a_size_that_costs_nothing_has_no_irr() -> None:
+    result = study_size(0.0, 0.0, home=SELLING_HOME)
+
+    assert result.irr_per_year is None
+
+
+def test_a_size_that_saves_nothing_has_no_irr() -> None:
+    # Surplus solar with no load to cover and no export payment.
+    home = home_with([0.0] * STEPS, [0.1] * STEPS)
+
+    result = study_size(2.0, 0.0, home=home)
+
+    assert result.capital_cost_gbp > 0
+    assert result.annual_saving_gbp == pytest.approx(0.0, abs=1e-6)
+    assert result.irr_per_year is None
