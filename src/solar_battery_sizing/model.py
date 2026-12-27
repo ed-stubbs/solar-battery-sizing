@@ -18,6 +18,11 @@ EV_WINDOW_STEPS = (*range(14), 46, 47)
 # Far too small to change what is worth doing. It only makes solar win over grid
 # import that costs nothing.
 IMPORT_TIE_BREAK_GBP_PER_KWH = 1e-6
+# Likewise far too small to matter to the bill. It chooses the smoothest charging
+# among schedules that cost the same.
+SMOOTHING_WEIGHT_GBP = 1e-5
+# How finely charging power is levelled: this many pieces up to the maximum.
+SMOOTHING_PIECES = 50
 
 
 @dataclass(frozen=True)
@@ -224,9 +229,14 @@ def solve_day(
     wear_cost_gbp = discharge_kw.sum() * (battery.wear_cost_gbp_per_kwh * STEP_HOURS)
     tie_break_gbp = grid_import_kw.sum() * (IMPORT_TIE_BREAK_GBP_PER_KWH * STEP_HOURS)
     export_income_gbp = grid_export_kw.sum() * (export.price_gbp_per_kwh * STEP_HOURS)
-    model.add_objective(
-        import_cost_gbp - export_income_gbp + wear_cost_gbp + tie_break_gbp
-    )
+    objective = import_cost_gbp - export_income_gbp + wear_cost_gbp + tie_break_gbp
+    for power_kw, max_kw in (
+        (charge_kw, max_charge_kw),
+        (ev_charge_kw, ev.charge_kw),
+    ):
+        if max_kw > 0:
+            objective += _unevenness(model, power_kw, max_kw) * SMOOTHING_WEIGHT_GBP
+    model.add_objective(objective)
 
     # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
     # applies `output_flag`.
@@ -253,6 +263,32 @@ def solve_day(
         ev_charge_kw=_values(ev_charge_kw),
         stored_kwh=_values(stored_kwh),
     )
+
+
+def _unevenness(
+    model: linopy.Model, power_kw: linopy.Variable, max_kw: float
+) -> linopy.LinearExpression:
+    """A score that is lower the more evenly the same energy is spread.
+
+    It is the sum of each step's power squared, drawn as straight pieces to keep
+    the model linear, plus the peak power, which makes a level schedule exact.
+    """
+    name = power_kw.name
+    square = model.add_variables(
+        lower=0, coords=[power_kw.indexes["step"]], name=f"{name}_square"
+    )
+    # Each tangent to the curve is a lower bound, and the highest one applies.
+    tangent_kw = pd.Series(
+        [max_kw * piece / SMOOTHING_PIECES for piece in range(1, SMOOTHING_PIECES + 1)],
+        index=pd.RangeIndex(SMOOTHING_PIECES, name="piece"),
+    ).to_xarray()
+    model.add_constraints(
+        square - power_kw * (2 * tangent_kw) >= -(tangent_kw**2),
+        name=f"{name}_square_tangents",
+    )
+    peak_kw = model.add_variables(lower=0, name=f"{name}_peak")
+    model.add_constraints(power_kw - peak_kw <= 0, name=f"{name}_below_peak")
+    return square.sum() + peak_kw
 
 
 def _values(variable: linopy.Variable) -> tuple[float, ...]:

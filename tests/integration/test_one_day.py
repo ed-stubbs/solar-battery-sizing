@@ -470,3 +470,48 @@ def test_negative_ev_charging_is_rejected(energy_kwh: float, charge_kw: float) -
 
     with pytest.raises(ValueError, match=r"EV.*negative"):
         solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), ev=ev)
+
+
+def test_ev_charging_is_spread_evenly_over_equally_priced_steps() -> None:
+    # 8 kWh over the 8 hour window is 1 kW throughout.
+    result = solve_day(
+        [0.0] * STEPS,
+        [0.30] * STEPS,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=8.0),
+    )
+
+    assert result.ev_charge_kw == pytest.approx(
+        [1.0 if step in EV_WINDOW else 0.0 for step in range(STEPS)], abs=TOLERANCE
+    )
+
+
+def test_battery_charging_is_spread_evenly_over_the_cheap_period() -> None:
+    # 5 kWh bought over the 6 cheap hours.
+    load_kw, price_gbp_per_kwh = cheap_then(0.30)
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0)
+
+    result = solve_day(load_kw, price_gbp_per_kwh, battery)
+
+    assert result.charge_kw == pytest.approx(
+        [5 / 6 if step in CHEAP else 0.0 for step in range(STEPS)], abs=TOLERANCE
+    )
+
+
+def test_charging_stays_spread_out_when_one_step_has_to_run_at_full_power() -> None:
+    # One 5p half hour takes 3.5 kWh at 7 kW. The other 4.5 kWh is spread over the
+    # 15 other steps of the window, at 0.6 kW each.
+    price_gbp_per_kwh = [0.10] * STEPS
+    price_gbp_per_kwh[4] = 0.05
+
+    result = solve_day(
+        [0.0] * STEPS,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=8.0),
+    )
+
+    assert result.ev_charge_kw[4] == pytest.approx(7.0)
+    for step in EV_WINDOW:
+        if step != 4:
+            assert result.ev_charge_kw[step] == pytest.approx(0.6, abs=0.15)
