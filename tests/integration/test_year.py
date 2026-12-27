@@ -1,5 +1,6 @@
 import math
 from collections.abc import Sequence
+from datetime import time
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,9 @@ from solar_battery_sizing import (
     Battery,
     EvCharging,
     Export,
+    Period,
     Season,
+    import_prices,
     read_profiles,
     solve_year,
 )
@@ -22,8 +25,8 @@ NO_BATTERY = Battery(capacity_kwh=0.0)
 def write_csv(path: Path, winter_to_autumn: Sequence[Sequence[float]]) -> Path:
     """Write a profile file: one column per season, one row per half hour."""
     rows = [",".join(("time", *SEASONS))]
-    for time, *values in zip(TIMES, *winter_to_autumn, strict=True):
-        rows.append(",".join((time, *map(str, values))))
+    for start, *values in zip(TIMES, *winter_to_autumn, strict=True):
+        rows.append(",".join((start, *map(str, values))))
     path.write_text("\n".join(rows) + "\n")
     return path
 
@@ -122,8 +125,8 @@ def test_default_tariff_has_a_cheap_night_a_day_rate_and_an_evening_peak(
         "18:30": 0.35,
         "19:00": 0.25,
     }
-    for time, price_gbp_per_kwh in prices.items():
-        load_kw = [1.0 if each == time else 0.0 for each in TIMES]
+    for start, price_gbp_per_kwh in prices.items():
+        load_kw = [1.0 if each == start else 0.0 for each in TIMES]
         load_csv = write_csv(tmp_path / "load.csv", [load_kw] * 4)
 
         result = solve_year(read_profiles(load_csv, solar_csv), NO_BATTERY)
@@ -140,6 +143,45 @@ def test_another_tariff_can_be_given(tmp_path: Path) -> None:
     result = solve_year(profiles, NO_BATTERY, import_price_gbp_per_kwh=[0.10] * STEPS)
 
     assert result.import_cost_gbp == pytest.approx(24 * 0.10 * 365)
+
+
+def half_hours(prices: Sequence[float]) -> dict[float, list[str]]:
+    """The half hours of the day at each price, by their start times."""
+    return {
+        price: [each for each, at in zip(TIMES, prices, strict=True) if at == price]
+        for price in set(prices)
+    }
+
+
+def test_the_cheap_and_peak_periods_can_be_moved_past_midnight() -> None:
+    prices = import_prices(
+        0.05,
+        0.20,
+        0.40,
+        cheap_period=Period(time(1), time(2, 30)),
+        peak_period=Period(time(23), time(0, 30)),
+    )
+
+    by_price = half_hours(prices)
+    assert by_price[0.05] == ["01:00", "01:30", "02:00"]
+    assert by_price[0.40] == ["00:00", "23:00", "23:30"]
+    # The day rate applies the rest of the time.
+    assert len(by_price[0.20]) == STEPS - 6
+
+
+def test_a_period_that_ends_when_it_starts_never_applies() -> None:
+    prices = import_prices(0.05, 0.20, 0.40, peak_period=Period(time(3), time(3)))
+
+    assert 0.40 not in prices
+
+
+@pytest.mark.parametrize(
+    "peak_period",
+    [Period(time(6, 30), time(8)), Period(time(22), time(23, 30))],
+)
+def test_overlapping_periods_are_rejected(peak_period: Period) -> None:
+    with pytest.raises(ValueError, match="must not overlap"):
+        import_prices(0.09, 0.25, 0.35, peak_period=peak_period)
 
 
 def test_a_csv_saved_by_a_spreadsheet_is_read(tmp_path: Path) -> None:

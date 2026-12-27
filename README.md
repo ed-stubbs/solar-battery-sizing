@@ -12,8 +12,9 @@ uv run solar-battery-app
 This starts a local web app and opens it in a browser. Choose a solar and battery
 size in the sidebar to see its money figures, its year 1 against the same home
 with no solar or battery, and its savings building up against what it cost. The
-sidebar also sets the import and export prices, the EV charging, and the costs and
-finance rates, which start at the defaults.
+sidebar also sets the import and export prices, the times of the cheap and peak
+periods, the EV charging (done in the cheap period), and the costs and finance
+rates. These start at the defaults.
 
 ## Design study report
 

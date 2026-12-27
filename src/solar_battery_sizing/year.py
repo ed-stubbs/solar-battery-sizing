@@ -2,12 +2,16 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import time
 
 from solar_battery_sizing.model import (
+    DEFAULT_CHEAP_PERIOD,
+    STEPS_PER_DAY,
     Battery,
     DayResult,
     EvCharging,
     Export,
+    Period,
     Solar,
     solve_day,
 )
@@ -21,22 +25,35 @@ DAYS_IN_SEASON = {
 }
 
 # Placeholders, not researched values.
-OVERNIGHT_PRICE_GBP_PER_KWH = 0.09  # 23:00 to 07:00
+OVERNIGHT_PRICE_GBP_PER_KWH = 0.09  # the cheap period
 DAY_PRICE_GBP_PER_KWH = 0.25
-PEAK_PRICE_GBP_PER_KWH = 0.35  # 16:00 to 19:00
+PEAK_PRICE_GBP_PER_KWH = 0.35  # the peak period
+DEFAULT_PEAK_PERIOD = Period(time(16), time(19))
 
 
 def import_prices(
-    cheap_gbp_per_kwh: float, day_gbp_per_kwh: float, peak_gbp_per_kwh: float
+    cheap_gbp_per_kwh: float,
+    day_gbp_per_kwh: float,
+    peak_gbp_per_kwh: float,
+    *,
+    cheap_period: Period = DEFAULT_CHEAP_PERIOD,
+    peak_period: Period = DEFAULT_PEAK_PERIOD,
 ) -> tuple[float, ...]:
-    """A day's import prices: one per half hour, starting at midnight."""
-    return (
-        *[cheap_gbp_per_kwh] * 14,  # 00:00
-        *[day_gbp_per_kwh] * 18,  # 07:00
-        *[peak_gbp_per_kwh] * 6,  # 16:00
-        *[day_gbp_per_kwh] * 8,  # 19:00
-        *[cheap_gbp_per_kwh] * 2,  # 23:00
-    )
+    """A day's import prices: one per half hour, starting at midnight.
+
+    The day price applies outside the cheap and peak periods, which must not
+    overlap.
+    """
+    if set(cheap_period.steps) & set(peak_period.steps):
+        raise ValueError(
+            "the cheap and peak periods must not overlap: change their times"
+        )
+    prices = [day_gbp_per_kwh] * STEPS_PER_DAY
+    for step in cheap_period.steps:
+        prices[step] = cheap_gbp_per_kwh
+    for step in peak_period.steps:
+        prices[step] = peak_gbp_per_kwh
+    return tuple(prices)
 
 
 DEFAULT_IMPORT_PRICE_GBP_PER_KWH = import_prices(

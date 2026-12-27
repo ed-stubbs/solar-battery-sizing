@@ -10,6 +10,7 @@ from solar_battery_sizing.model import (
     DayResult,
     EvCharging,
     Export,
+    Period,
     Solar,
     solve_day,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "EvCharging",
     "Export",
     "Home",
+    "Period",
     "Profiles",
     "Projection",
     "Season",

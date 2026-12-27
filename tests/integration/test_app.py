@@ -2,9 +2,10 @@ import json
 import socket
 import subprocess
 import sys
-import time
+from datetime import time
 from itertools import accumulate
 from pathlib import Path
+from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -16,6 +17,7 @@ from solar_battery_sizing import (
     EvCharging,
     Export,
     Home,
+    Period,
     Projection,
     Size,
     SizeResult,
@@ -179,7 +181,7 @@ def test_the_command_starts_the_app() -> None:
         [command, "--server.headless=true", f"--server.port={port}"]
     )
     try:
-        deadline = time.monotonic() + 60
+        deadline = monotonic() + 60
         while True:
             assert server.poll() is None, "the app stopped"
             try:
@@ -187,8 +189,8 @@ def test_the_command_starts_the_app() -> None:
                     assert response.read() == b"ok"
                 break
             except URLError:
-                assert time.monotonic() < deadline, "the app did not start"
-                time.sleep(0.2)
+                assert monotonic() < deadline, "the app did not start"
+                sleep(0.2)
     finally:
         server.terminate()
         server.wait(timeout=30)
@@ -321,6 +323,100 @@ def test_reset_to_defaults_restores_every_input() -> None:
     assert shown(app) == before
 
 
+def tariff_times(app: AppTest) -> dict[str, time | None]:
+    return {box.label: box.value for box in app.sidebar.selectbox}
+
+
+def set_times(app: AppTest, times: dict[str, time]) -> AppTest:
+    """Choose from the sidebar's tariff time menus, by their labels."""
+    boxes = {box.label: box for box in app.sidebar.selectbox}
+    for label, moment in times.items():
+        boxes[label].set_value(moment)
+    return app.run()
+
+
+STARTING_TIMES = {
+    "Cheap from": time(23),
+    "Cheap to": time(7),
+    "Peak from": time(16),
+    "Peak to": time(19),
+}
+
+
+def test_the_tariff_times_start_at_the_defaults_and_step_by_half_hours() -> None:
+    app = run_app()
+
+    assert tariff_times(app) == STARTING_TIMES
+    options = app.sidebar.selectbox[0].options
+    assert len(options) == 48
+    assert options[:3] == ["00:00", "00:30", "01:00"]
+
+
+def test_moving_the_periods_reaches_the_results_and_the_ev_follows() -> None:
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    cheap_period = Period(time(11), time(15))
+    prices = import_prices(
+        0.09,
+        0.25,
+        0.35,
+        cheap_period=cheap_period,
+        peak_period=Period(time(23), time(1, 30)),
+    )
+    ev = EvCharging(energy_kwh=6.0, window=cheap_period)
+    expected = shown_figures(
+        study_size(size, home=Home(import_price_gbp_per_kwh=prices, ev=ev))
+    )
+    # It matters that the EV moved too.
+    assert expected != shown_figures(
+        study_size(size, home=Home(import_price_gbp_per_kwh=prices))
+    )
+
+    app = set_times(
+        run_app(),
+        {
+            "Cheap from": time(11),
+            "Cheap to": time(15),
+            "Peak from": time(23),
+            "Peak to": time(1, 30),
+        },
+    )
+
+    assert expected.items() <= shown(app).items()
+
+
+def assert_no_results(app: AppTest) -> None:
+    assert not app.exception
+    assert not app.metric
+    assert not app.table
+    assert not app.get("plotly_chart")
+
+
+def test_overlapping_periods_show_an_error_in_place_of_results() -> None:
+    app = set_times(run_app(), {"Peak from": time(6), "Peak to": time(8)})
+
+    assert_no_results(app)
+    assert "cheap and peak periods must not overlap" in app.error[0].value
+
+
+def test_an_ev_need_that_does_not_fit_the_cheap_period_shows_an_error() -> None:
+    app = set_times(run_app(), {"Cheap from": time(1), "Cheap to": time(1, 30)})
+
+    assert_no_results(app)
+    assert "at most 3.5 kWh between 01:00 and 01:30" in app.error[0].value
+    assert "lower the EV energy or lengthen its charging window" in app.error[0].value
+
+
+def test_reset_to_defaults_restores_the_tariff_times() -> None:
+    app = run_app()
+    before = shown(app)
+    set_times(app, {"Cheap from": time(1), "Peak to": time(21)})
+
+    app.sidebar.button[0].click().run()
+
+    assert tariff_times(app) == STARTING_TIMES
+    assert shown(app) == before
+
+
 @pytest.mark.parametrize(
     ("label", "value", "message"),
     [
@@ -351,11 +447,8 @@ def test_an_invalid_value_shows_what_to_change_in_place_of_results(
 ) -> None:
     app = set_inputs(run_app(), {label: value})
 
-    assert not app.exception
+    assert_no_results(app)
     assert message in app.error[0].value
-    assert not app.metric
-    assert not app.table
-    assert not app.get("plotly_chart")
 
     # Putting the value right brings the results back.
     set_inputs(app, {label: STARTING_INPUTS[label]})

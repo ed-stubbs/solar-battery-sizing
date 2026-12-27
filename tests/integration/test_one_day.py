@@ -1,9 +1,18 @@
 import math
+from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import time
 
 import pytest
 
-from solar_battery_sizing import Battery, EvCharging, Export, Solar, solve_day
+from solar_battery_sizing import (
+    Battery,
+    EvCharging,
+    Export,
+    Period,
+    Solar,
+    solve_day,
+)
 
 STEPS = 48
 CHEAP = range(12)
@@ -453,6 +462,42 @@ def test_ev_charging_is_not_capped_where_export_pays_more_than_import() -> None:
     )
 
     assert result.import_cost_gbp == pytest.approx((24.0 + 56.0) * 0.09)
+
+
+@pytest.mark.parametrize(
+    ("window", "steps"),
+    [
+        (Period(time(12), time(14, 30)), range(24, 29)),
+        (Period(time(22, 30), time(0, 30)), (45, 46, 47, 0)),
+    ],
+)
+def test_the_ev_charges_only_within_the_window_given(
+    window: Period, steps: Sequence[int]
+) -> None:
+    # 7 kW in every step of the window, which may run past midnight.
+    result = solve_day(
+        [0.0] * STEPS,
+        [0.30] * STEPS,
+        Battery(capacity_kwh=0.0),
+        ev=EvCharging(energy_kwh=3.5 * len(steps), window=window),
+    )
+
+    assert result.ev_charge_kw == pytest.approx(
+        [7.0 if step in steps else 0.0 for step in range(STEPS)]
+    )
+
+
+def test_more_ev_energy_than_a_given_window_can_deliver_is_rejected() -> None:
+    ev = EvCharging(energy_kwh=14.1, window=Period(time(12), time(14)))
+
+    with pytest.raises(ValueError, match="at most 14 kWh between 12:00 and 14:00"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), ev=ev)
+
+
+@pytest.mark.parametrize("off_the_half_hour", [time(7, 15), time(7, 0, 1)])
+def test_a_period_off_the_half_hour_is_rejected(off_the_half_hour: time) -> None:
+    with pytest.raises(ValueError, match="half hour"):
+        Period(off_the_half_hour, time(9))
 
 
 @pytest.mark.parametrize(("energy_kwh", "charge_kw"), [(56.1, 7.0), (24.1, 3.0)])

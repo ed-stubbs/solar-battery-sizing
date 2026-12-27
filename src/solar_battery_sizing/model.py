@@ -5,6 +5,7 @@ import math
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import time
 
 import linopy
 import pandas as pd
@@ -17,8 +18,6 @@ ROUND_TRIP_EFFICIENCY = 0.9
 # The losses are split evenly between charging and discharging.
 ONE_WAY_EFFICIENCY = math.sqrt(ROUND_TRIP_EFFICIENCY)
 POWER_KW_PER_KWH = 0.5
-# The EV can charge from 23:00 to 07:00. Step 0 starts at midnight.
-EV_WINDOW_STEPS = (*range(14), 46, 47)
 # Far too small to change what is worth doing. It only makes solar win over grid
 # import that costs nothing.
 IMPORT_TIE_BREAK_GBP_PER_KWH = 1e-6
@@ -29,6 +28,36 @@ SMOOTHING_WEIGHT_GBP = 1e-5
 SMOOTHING_PIECES = 50
 # A kept model is changed in place, so one solve at a time.
 _SOLVE_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True)
+class Period:
+    """Part of each day, from `start` up to `end`, both on the half hour.
+
+    It runs past midnight if it ends earlier than it starts, and is empty if it
+    ends when it starts.
+    """
+
+    start: time
+    end: time
+
+    def __post_init__(self) -> None:
+        for moment in (self.start, self.end):
+            if moment.minute % 30 or moment.second or moment.microsecond:
+                raise ValueError(f"a period's times are on the half hour, not {moment}")
+
+    @property
+    def steps(self) -> tuple[int, ...]:
+        """The steps in the period, in time order. Step 0 starts at midnight."""
+        first, end = (
+            moment.hour * 2 + moment.minute // 30 for moment in (self.start, self.end)
+        )
+        length = (end - first) % STEPS_PER_DAY
+        return tuple((first + step) % STEPS_PER_DAY for step in range(length))
+
+
+# The default cheap import period, and so when the EV charges by default.
+DEFAULT_CHEAP_PERIOD = Period(time(23), time(7))
 
 
 @dataclass(frozen=True)
@@ -63,10 +92,13 @@ class Export:
 
 @dataclass(frozen=True)
 class EvCharging:
-    """EV charging: the energy the car needs each day, and the charger's power."""
+    """EV charging: the energy the car needs each day, the charger's power, and
+    the window in which it can charge.
+    """
 
     energy_kwh: float
     charge_kw: float = 7.0
+    window: Period = DEFAULT_CHEAP_PERIOD
 
 
 @dataclass(frozen=True)
@@ -105,7 +137,7 @@ def solve_day(
     solar can be exported, though the battery may supply the load while it is;
     with no `export`, none is.
 
-    The EV gets its full energy between 23:00 and 07:00.
+    The EV gets its full energy within its charging window.
 
     All profiles hold one value per half hour of the day, starting at midnight,
     and the day repeats: the battery ends at the charge level it started with.
@@ -175,11 +207,12 @@ def _check_export(export: Export) -> None:
 def _check_ev(ev: EvCharging) -> None:
     if ev.energy_kwh < 0 or ev.charge_kw < 0:
         raise ValueError("the EV energy and charger power must not be negative")
-    window_kwh = ev.charge_kw * len(EV_WINDOW_STEPS) * STEP_HOURS
+    window_kwh = ev.charge_kw * len(ev.window.steps) * STEP_HOURS
     if ev.energy_kwh > window_kwh:
         raise ValueError(
-            f"the EV can take at most {window_kwh:g} kWh between 23:00 and 07:00, "
-            f"got {ev.energy_kwh:g}"
+            f"the EV can take at most {window_kwh:g} kWh between "
+            f"{ev.window.start:%H:%M} and {ev.window.end:%H:%M}, got {ev.energy_kwh:g}: "
+            "lower the EV energy or lengthen its charging window"
         )
 
 
@@ -211,7 +244,7 @@ class _Day:
     def max_ev_kw(self) -> pd.Series:
         """The charger's power inside the charging window, and nothing outside."""
         max_kw = pd.Series(0.0, index=self.load_kw.index)
-        max_kw.iloc[list(EV_WINDOW_STEPS)] = self.ev.charge_kw
+        max_kw.iloc[list(self.ev.window.steps)] = self.ev.charge_kw
         return max_kw
 
     @property

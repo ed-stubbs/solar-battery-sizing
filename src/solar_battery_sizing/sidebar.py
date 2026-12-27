@@ -1,10 +1,11 @@
 """The inputs in the app's sidebar, and what the study makes of them."""
 
 from dataclasses import dataclass
+from datetime import time
 
 import streamlit as st
 
-from solar_battery_sizing.model import EvCharging, Export
+from solar_battery_sizing.model import DEFAULT_CHEAP_PERIOD, EvCharging, Export, Period
 from solar_battery_sizing.study import (
     DEFAULT_EV,
     CostRates,
@@ -14,6 +15,7 @@ from solar_battery_sizing.study import (
 )
 from solar_battery_sizing.year import (
     DAY_PRICE_GBP_PER_KWH,
+    DEFAULT_PEAK_PERIOD,
     OVERNIGHT_PRICE_GBP_PER_KWH,
     PEAK_PRICE_GBP_PER_KWH,
     import_prices,
@@ -22,15 +24,20 @@ from solar_battery_sizing.year import (
 _EXPORT_LIMIT_KW = 3.68
 # Far beyond any real price or rate. Much larger still breaks the arithmetic.
 _MAX_INPUT = 1_000_000
+_HALF_HOURS = tuple(time(hour, minute) for hour in range(24) for minute in (0, 30))
 _COSTS = CostRates()
 _PROJECTION = Projection()
 # By session key. Rates are typed in percent.
-_DEFAULTS: dict[str, float] = {
+_DEFAULTS: dict[str, float | time] = {
     "solar_kwp": 4,
     "battery_kwh": 5,
     "cheap_gbp_per_kwh": OVERNIGHT_PRICE_GBP_PER_KWH,
     "day_gbp_per_kwh": DAY_PRICE_GBP_PER_KWH,
     "peak_gbp_per_kwh": PEAK_PRICE_GBP_PER_KWH,
+    "cheap_start": DEFAULT_CHEAP_PERIOD.start,
+    "cheap_end": DEFAULT_CHEAP_PERIOD.end,
+    "peak_start": DEFAULT_PEAK_PERIOD.start,
+    "peak_end": DEFAULT_PEAK_PERIOD.end,
     "export_gbp_per_kwh": 0.0,
     "export_limit_kw": _EXPORT_LIMIT_KW,
     "ev_kwh_per_day": DEFAULT_EV.energy_kwh,
@@ -99,6 +106,22 @@ class _Boxes:
         return self.number(label, key, step=0.5, number_format="%.1f") / 100
 
 
+def _period(name: str, key: str) -> Period:
+    """Menus for the start and end of a tariff period."""
+    start, end = (
+        column.selectbox(
+            f"{name} {word}",
+            _HALF_HOURS,
+            key=f"{key}_{part}",
+            format_func=lambda moment: f"{moment:%H:%M}",
+        )
+        for column, word, part in zip(
+            st.columns(2), ("from", "to"), ("start", "end"), strict=True
+        )
+    )
+    return Period(start, end)
+
+
 def read_inputs() -> Inputs:
     """Show the sidebar and return what is set in it.
 
@@ -119,12 +142,17 @@ def read_inputs() -> Inputs:
         cheap_gbp_per_kwh = boxes.price("Cheap (£/kWh)", "cheap_gbp_per_kwh")
         day_gbp_per_kwh = boxes.price("Day (£/kWh)", "day_gbp_per_kwh")
         peak_gbp_per_kwh = boxes.price("Peak (£/kWh)", "peak_gbp_per_kwh")
+        st.header("Tariff times")
+        cheap_period = _period("Cheap", "cheap")
+        peak_period = _period("Peak", "peak")
+        st.caption("The day price applies the rest of the time.")
         st.header("Export")
         export_gbp_per_kwh = boxes.price("Export price (£/kWh)", "export_gbp_per_kwh")
         export_limit_kw = boxes.number(
             "Export limit (kW)", "export_limit_kw", step=0.1, number_format="%.2f"
         )
         st.header("EV")
+        st.caption("The car charges in the cheap period.")
         ev_kwh = boxes.number(
             "EV charging (kWh a day)", "ev_kwh_per_day", step=1.0, number_format="%.1f"
         )
@@ -152,12 +180,16 @@ def read_inputs() -> Inputs:
         ),
         home=Home(
             import_price_gbp_per_kwh=import_prices(
-                cheap_gbp_per_kwh, day_gbp_per_kwh, peak_gbp_per_kwh
+                cheap_gbp_per_kwh,
+                day_gbp_per_kwh,
+                peak_gbp_per_kwh,
+                cheap_period=cheap_period,
+                peak_period=peak_period,
             ),
             export=Export(
                 price_gbp_per_kwh=export_gbp_per_kwh, limit_kw=export_limit_kw
             ),
-            ev=EvCharging(energy_kwh=ev_kwh),
+            ev=EvCharging(energy_kwh=ev_kwh, window=cheap_period),
         ),
         cost_rates=CostRates(
             solar_install_gbp=solar_install_gbp,
