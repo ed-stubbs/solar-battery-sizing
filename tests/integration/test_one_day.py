@@ -515,3 +515,24 @@ def test_charging_stays_spread_out_when_one_step_has_to_run_at_full_power() -> N
     for step in EV_WINDOW:
         if step != 4:
             assert result.ev_charge_kw[step] == pytest.approx(0.6, abs=0.15)
+
+
+def test_an_earlier_solve_does_not_change_a_later_one() -> None:
+    load_kw, price_gbp_per_kwh = cheap_then(0.30)
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0)
+    first = solve_day(load_kw, price_gbp_per_kwh, battery)
+
+    # Different in everything, then back again.
+    other = solve_day(
+        [1.0] * STEPS,
+        [0.20] * STEPS,
+        Battery(capacity_kwh=0.0),
+        solar=Solar(size_kwp=2.0, output_kw_per_kwp=[0.1] * STEPS),
+        export=Export(price_gbp_per_kwh=0.15, limit_kw=5.0),
+        ev=EvCharging(energy_kwh=6.0),
+    )
+    again = solve_day(load_kw, price_gbp_per_kwh, battery)
+
+    # 0.8 kW of the 1 kW load is bought all day, and 6 kWh for the car.
+    assert other.import_cost_gbp == pytest.approx((24 * 0.8 + 6) * 0.20)
+    assert again == first
