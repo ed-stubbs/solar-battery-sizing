@@ -246,6 +246,9 @@ class _DayModel:
         self.charge_unevenness = _Unevenness(self.model, self.charge_kw)
         self.ev_unevenness = _Unevenness(self.model, self.ev_charge_kw)
         self.solver = KeptSolver(self.model)
+        # What the objective was last built from, and the billed parts of it.
+        self.objective_inputs: tuple[tuple[float, ...], float, float] | None = None
+        self.billed_gbp: tuple[linopy.LinearExpression, linopy.LinearExpression]
 
     def _add_power_variables(self) -> None:
         steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
@@ -313,7 +316,8 @@ class _DayModel:
             self._set_import_or_export_choice(day)
         self.charge_unevenness.set_max_kw(day.max_charge_kw)
         self.ev_unevenness.set_max_kw(day.ev.charge_kw)
-        import_cost_gbp, export_income_gbp = self._set_objective(day)
+        self._update_objective(day)
+        import_cost_gbp, export_income_gbp = self.billed_gbp
         self.solver.solve()
         return self._result(import_cost_gbp, export_income_gbp)
 
@@ -341,6 +345,18 @@ class _DayModel:
             self.grid_export_kw.sel(step=steps) - self.exporting * day.export.limit_kw
             <= 0
         )
+
+    def _update_objective(self, day: _Day) -> None:
+        # Building the objective is slow, and its inputs rarely change. Anything
+        # more that `_set_objective` reads from the day must be added here.
+        inputs = (
+            tuple(day.price_gbp_per_kwh),
+            day.export.price_gbp_per_kwh,
+            day.battery.wear_cost_gbp_per_kwh,
+        )
+        if inputs != self.objective_inputs:
+            self.billed_gbp = self._set_objective(day)
+            self.objective_inputs = inputs
 
     def _set_objective(
         self, day: _Day

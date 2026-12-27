@@ -539,3 +539,48 @@ def test_an_earlier_solve_does_not_change_a_later_one() -> None:
     # The same but for rounding in the solver.
     for name, value in asdict(first).items():
         assert asdict(again)[name] == pytest.approx(value, abs=TOLERANCE), name
+
+
+def test_a_new_import_price_takes_effect_after_an_earlier_solve() -> None:
+    battery = Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0)
+    solve_day(*cheap_then(0.30), battery)
+
+    # The day is now cheaper than the 9p period, so nothing is worth storing.
+    result = solve_day(*cheap_then(0.05), battery)
+
+    assert result.import_cost_gbp == pytest.approx(4.5 * 0.05)
+
+
+def test_a_new_wear_cost_takes_effect_after_an_earlier_solve() -> None:
+    load_kw, price_gbp_per_kwh = cheap_then(0.30)
+    solve_day(
+        load_kw,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=0.0),
+    )
+
+    # Wearing the battery now costs more than the cheap period saves.
+    result = solve_day(
+        load_kw,
+        price_gbp_per_kwh,
+        Battery(capacity_kwh=20.0, wear_cost_gbp_per_kwh=1.0),
+    )
+
+    assert result.import_cost_gbp == pytest.approx(4.5 * 0.30)
+
+
+def test_a_new_export_price_takes_effect_after_an_earlier_solve() -> None:
+    # 2 kWp making 0.2 kW all day with nothing using it: 4.8 kWh exported.
+    solar = Solar(size_kwp=2.0, output_kw_per_kwp=[0.1] * STEPS)
+
+    def export_income_gbp(export_price_gbp_per_kwh: float) -> float:
+        return solve_day(
+            [0.0] * STEPS,
+            [0.30] * STEPS,
+            Battery(capacity_kwh=0.0),
+            solar=solar,
+            export=Export(price_gbp_per_kwh=export_price_gbp_per_kwh, limit_kw=5.0),
+        ).export_income_gbp
+
+    assert export_income_gbp(0.05) == pytest.approx(4.8 * 0.05)
+    assert export_income_gbp(0.15) == pytest.approx(4.8 * 0.15)
