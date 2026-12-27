@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from solar_battery_sizing import Battery, solve_day
+from solar_battery_sizing import Battery, Solar, solve_day
 
 STEPS = 48
 CHEAP = range(12)
@@ -52,25 +52,35 @@ def test_discharge_power_is_limited_to_half_the_capacity_per_hour() -> None:
 
 
 def test_energy_balances_and_battery_limits_hold_in_every_step() -> None:
-    # Two cheap periods and a load larger than the battery, so capacity binds.
+    # Two cheap periods, solar at times above the load, and a load larger than the
+    # battery, so capacity binds.
     load_kw = [0.2 + 0.1 * (step % 5) for step in range(STEPS)]
     price_gbp_per_kwh = ([0.09] * 8 + [0.30] * 16) * 2
 
-    result = solve_day(load_kw, price_gbp_per_kwh, Battery(capacity_kwh=3.0))
+    output_kw_per_kwp = [0.5 if 20 <= step < 32 else 0.0 for step in range(STEPS)]
+    solar = Solar(size_kwp=2.0, output_kw_per_kwp=output_kw_per_kwp)
+
+    result = solve_day(
+        load_kw, price_gbp_per_kwh, Battery(capacity_kwh=3.0), solar=solar
+    )
 
     one_way = math.sqrt(0.9)  # the losses are split evenly
     for step in range(STEPS):
         grid_kw = result.grid_import_kw[step]
+        solar_kw = result.solar_used_kw[step]
         charge_kw = result.charge_kw[step]
         discharge_kw = result.discharge_kw[step]
         stored_kwh = result.stored_kwh[step]
         previous_kwh = result.stored_kwh[step - 1]  # step 0 follows the last step
 
-        assert grid_kw + discharge_kw == pytest.approx(load_kw[step] + charge_kw)
+        assert grid_kw + solar_kw + discharge_kw == pytest.approx(
+            load_kw[step] + charge_kw
+        )
         assert stored_kwh - previous_kwh == pytest.approx(
             (charge_kw * one_way - discharge_kw / one_way) * 0.5, abs=TOLERANCE
         )
         assert grid_kw >= -TOLERANCE
+        assert -TOLERANCE <= solar_kw <= 2.0 * output_kw_per_kwp[step] + TOLERANCE
         assert -TOLERANCE <= charge_kw <= 1.5 + TOLERANCE
         assert -TOLERANCE <= discharge_kw <= 1.5 + TOLERANCE
         assert -TOLERANCE <= stored_kwh <= 3.0 + TOLERANCE
@@ -175,3 +185,74 @@ def test_a_negative_wear_cost_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="wear cost"):
         solve_day([0.2] * STEPS, [0.30] * STEPS, battery)
+
+
+def test_solar_supplying_the_load_reduces_grid_import_by_that_much() -> None:
+    # A 4 kWp array giving 0.25 kW per kWp for 4 hours: 4 of the 48 kWh load.
+    solar = Solar(
+        size_kwp=4.0,
+        output_kw_per_kwp=[0.25 if 20 <= step < 28 else 0.0 for step in range(STEPS)],
+    )
+
+    result = solve_day(
+        [2.0] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=0.0), solar=solar
+    )
+
+    assert sum(result.grid_import_kw) * 0.5 == pytest.approx(44.0)
+    assert result.import_cost_gbp == pytest.approx(44.0 * 0.30)
+
+
+def test_surplus_solar_charges_the_battery() -> None:
+    # 4 kW of solar for 3 hours and no load then: 10 of the 12 kWh fills the
+    # battery enough to supply the 9 kWh used later, so nothing is imported.
+    load_kw = [0.0] * 24 + [0.75] * 24
+    solar = Solar(
+        size_kwp=4.0,
+        output_kw_per_kwp=[1.0 if 18 <= step < 24 else 0.0 for step in range(STEPS)],
+    )
+
+    result = solve_day(load_kw, [0.30] * STEPS, Battery(capacity_kwh=20.0), solar=solar)
+
+    assert result.import_cost_gbp == pytest.approx(0.0, abs=TOLERANCE)
+    assert sum(result.discharge_kw) * 0.5 == pytest.approx(9.0)
+
+
+def test_solar_with_nowhere_to_go_is_left_unused() -> None:
+    solar = Solar(size_kwp=4.0, output_kw_per_kwp=[1.0] * STEPS)
+
+    result = solve_day(
+        [1.0] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=0.0), solar=solar
+    )
+
+    assert result.import_cost_gbp == pytest.approx(0.0, abs=TOLERANCE)
+    assert result.solar_used_kw == pytest.approx([1.0] * STEPS)
+
+
+@pytest.mark.parametrize("output_steps", [24, 47])
+def test_the_solar_profile_must_cover_a_day_in_half_hour_steps(
+    output_steps: int,
+) -> None:
+    solar = Solar(size_kwp=4.0, output_kw_per_kwp=[0.5] * output_steps)
+
+    with pytest.raises(ValueError, match="48"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), solar=solar)
+
+
+@pytest.mark.parametrize(("size_kwp", "output_kw_per_kwp"), [(-1.0, 0.5), (4.0, -0.1)])
+def test_negative_solar_is_rejected(size_kwp: float, output_kw_per_kwp: float) -> None:
+    solar = Solar(size_kwp=size_kwp, output_kw_per_kwp=[output_kw_per_kwp] * STEPS)
+
+    with pytest.raises(ValueError, match="solar"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0), solar=solar)
+
+
+def test_solar_is_used_before_grid_import_that_costs_nothing() -> None:
+    # Solar gives 1 kW of a 2 kW load all day, so only the other 24 kWh is imported.
+    solar = Solar(size_kwp=4.0, output_kw_per_kwp=[0.25] * STEPS)
+
+    result = solve_day(
+        [2.0] * STEPS, [0.0] * STEPS, Battery(capacity_kwh=5.0), solar=solar
+    )
+
+    assert sum(result.grid_import_kw) * 0.5 == pytest.approx(24.0)
+    assert sum(result.solar_used_kw) * 0.5 == pytest.approx(24.0)

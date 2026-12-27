@@ -1,4 +1,4 @@
-"""Optimise one day of power flows in a home with a grid-charged battery."""
+"""Optimise one day of power flows in a home with solar and a battery."""
 
 import math
 from collections.abc import Sequence
@@ -13,6 +13,9 @@ ROUND_TRIP_EFFICIENCY = 0.9
 # The losses are split evenly between charging and discharging.
 ONE_WAY_EFFICIENCY = math.sqrt(ROUND_TRIP_EFFICIENCY)
 POWER_KW_PER_KWH = 0.5
+# Far too small to change what is worth doing. It only makes solar win over grid
+# import that costs nothing.
+IMPORT_TIE_BREAK_GBP_PER_KWH = 1e-6
 
 
 @dataclass(frozen=True)
@@ -30,15 +33,26 @@ class Battery:
 
 
 @dataclass(frozen=True)
+class Solar:
+    """A solar array: its size, and the output of each kWp in each half hour."""
+
+    size_kwp: float
+    output_kw_per_kwp: Sequence[float]
+
+
+@dataclass(frozen=True)
 class DayResult:
     """The best day found. Each tuple has one value per step.
 
-    Charge and discharge are measured on the home side of the battery, and
-    `stored_kwh` is the level at the end of each step.
+    `solar_used_kw` is the solar that supplies the load or charges the battery;
+    any generation above it goes unused. Charge and discharge are measured on the
+    home side of the battery, and `stored_kwh` is the level at the end of each
+    step.
     """
 
     import_cost_gbp: float
     grid_import_kw: tuple[float, ...]
+    solar_used_kw: tuple[float, ...]
     charge_kw: tuple[float, ...]
     discharge_kw: tuple[float, ...]
     stored_kwh: tuple[float, ...]
@@ -48,10 +62,12 @@ def solve_day(
     load_kw: Sequence[float],
     import_price_gbp_per_kwh: Sequence[float],
     battery: Battery,
+    *,
+    solar: Solar | None = None,
 ) -> DayResult:
     """Meet the home load at the lowest import cost plus battery wear cost.
 
-    Both profiles hold one value per half hour of the day, and the day repeats:
+    All profiles hold one value per half hour of the day, and the day repeats:
     the battery ends at the charge level it started with.
     """
     if not len(load_kw) == len(import_price_gbp_per_kwh) == STEPS_PER_DAY:
@@ -66,9 +82,24 @@ def solve_day(
     # Likewise, a negative wear cost would pay the battery to cycle for nothing.
     if battery.wear_cost_gbp_per_kwh < 0:
         raise ValueError("the wear cost must not be negative")
+    if solar is None:
+        solar = Solar(size_kwp=0.0, output_kw_per_kwp=[0.0] * STEPS_PER_DAY)
+    if len(solar.output_kw_per_kwp) != STEPS_PER_DAY:
+        raise ValueError(
+            f"the solar profile needs {STEPS_PER_DAY} half-hour values, got "
+            f"{len(solar.output_kw_per_kwp)}"
+        )
+    if solar.size_kwp < 0 or any(
+        kw_per_kwp < 0 for kw_per_kwp in solar.output_kw_per_kwp
+    ):
+        raise ValueError("solar size and output must not be negative")
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
     step_load_kw = pd.Series(list(load_kw), index=steps)
     step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
+
+    step_solar_kw = (
+        pd.Series(list(solar.output_kw_per_kwp), index=steps) * solar.size_kwp
+    )
 
     model = linopy.Model()
     grid_import_kw = model.add_variables(lower=0, coords=[steps], name="grid_import_kw")
@@ -76,6 +107,9 @@ def solve_day(
     max_charge_kw = default_kw if battery.charge_kw is None else battery.charge_kw
     max_discharge_kw = (
         default_kw if battery.discharge_kw is None else battery.discharge_kw
+    )
+    solar_used_kw = model.add_variables(
+        lower=0, upper=step_solar_kw, coords=[steps], name="solar_used_kw"
     )
     charge_kw = model.add_variables(
         lower=0, upper=max_charge_kw, coords=[steps], name="charge_kw"
@@ -88,7 +122,8 @@ def solve_day(
     )
 
     model.add_constraints(
-        grid_import_kw + discharge_kw - charge_kw == step_load_kw, name="balance"
+        grid_import_kw + solar_used_kw + discharge_kw - charge_kw == step_load_kw,
+        name="balance",
     )
     # `stored_kwh` is the level at the end of each step. Rolling it round makes the
     # first step follow the last, so the day ends at the level it started with.
@@ -102,7 +137,8 @@ def solve_day(
     )
     import_cost_gbp = (grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)).sum()
     wear_cost_gbp = discharge_kw.sum() * (battery.wear_cost_gbp_per_kwh * STEP_HOURS)
-    model.add_objective(import_cost_gbp + wear_cost_gbp)
+    tie_break_gbp = grid_import_kw.sum() * (IMPORT_TIE_BREAK_GBP_PER_KWH * STEP_HOURS)
+    model.add_objective(import_cost_gbp + wear_cost_gbp + tie_break_gbp)
 
     # Via an LP file: linopy's "direct" route prints HiGHS's banner before it
     # applies `output_flag`.
@@ -113,9 +149,10 @@ def solve_day(
         raise RuntimeError(f"solver did not find an optimum: {condition}")
 
     return DayResult(
-        # Not the objective value: that also holds the wear cost.
+        # Not the objective value: that also holds the wear cost and tie-break.
         import_cost_gbp=float(import_cost_gbp.solution),
         grid_import_kw=_values(grid_import_kw),
+        solar_used_kw=_values(solar_used_kw),
         charge_kw=_values(charge_kw),
         discharge_kw=_values(discharge_kw),
         stored_kwh=_values(stored_kwh),
