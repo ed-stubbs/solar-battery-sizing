@@ -1,5 +1,6 @@
 """The Streamlit page for one solar and battery size: its money figures, how its
-year 1 compares with the baseline's, and how its savings build up.
+year 1 compares with the baseline's, a day of its power flows, and how its savings
+build up.
 
 Streamlit runs this file from the top on every change: see `launch`.
 """
@@ -7,10 +8,11 @@ Streamlit runs this file from the top on every change: see `launch`.
 import pandas as pd
 import streamlit as st
 
-from solar_battery_sizing.charts import cumulative_savings_chart
+from solar_battery_sizing.charts import cumulative_savings_chart, power_flows_chart
 from solar_battery_sizing.metrics import METRICS, Metric
+from solar_battery_sizing.profiles import Season
 from solar_battery_sizing.sidebar import read_inputs
-from solar_battery_sizing.study import Projection, SizeResult, study_size
+from solar_battery_sizing.study import Home, Projection, SizeResult, study_size
 
 _COLUMNS = 4
 
@@ -56,7 +58,20 @@ def _show_comparison(result: SizeResult) -> None:
     st.caption("The baseline is the same home with no solar or battery.")
 
 
-def _show(result: SizeResult, projection: Projection) -> None:
+def _show_power_flows(result: SizeResult, home: Home) -> None:
+    season = st.radio(
+        "Season", list(Season), format_func=str.capitalize, horizontal=True
+    )
+    st.plotly_chart(
+        power_flows_chart(
+            result.year.days[season],
+            load_kw=home.profiles.load_kw[season],
+            import_price_gbp_per_kwh=home.import_price_gbp_per_kwh,
+        )
+    )
+
+
+def _show(result: SizeResult, home: Home, projection: Projection) -> None:
     metrics = list(METRICS.values())
     for start in range(0, len(metrics), _COLUMNS):
         row = metrics[start : start + _COLUMNS]
@@ -75,6 +90,7 @@ def _show(result: SizeResult, projection: Projection) -> None:
         "Costs and rates are placeholders, not researched values."
     )
     _show_comparison(result)
+    _show_power_flows(result, home)
     st.plotly_chart(cumulative_savings_chart(result))
 
 
@@ -91,4 +107,4 @@ try:
 except ValueError as error:
     st.error(str(error))
 else:
-    _show(result, inputs.projection)
+    _show(result, inputs.home, inputs.projection)

@@ -109,6 +109,7 @@ class SizeResult:
     undiscounted, and is None if the size does not pay back within the horizon.
     IRR is the yearly discount rate, as a fraction, at which the NPV is zero, and
     is None if the capital cost is zero or year 1 saves nothing.
+    `year` holds the power flows solved for each season's day, at year 1 prices.
     """
 
     capital_cost_gbp: float
@@ -122,6 +123,7 @@ class SizeResult:
     payback_years: float | None
     npv_gbp: float
     irr_per_year: float | None
+    year: YearResult
 
     @property
     def bill_gbp(self) -> float:
@@ -224,6 +226,7 @@ def _size_result(
         )
         - capital_cost_gbp,
         irr_per_year=_irr_per_year(capital_cost_gbp, yearly_savings_gbp),
+        year=year,
     )
 
 

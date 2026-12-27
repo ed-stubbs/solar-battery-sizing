@@ -357,6 +357,13 @@ def test_every_size_in_a_grid_matches_that_size_studied_on_its_own() -> None:
         alone = study_size(size, cost_rates=cost_rates, projection=projection)
         figures, alone_figures = asdict(result), asdict(alone)
         # `approx` does not look inside a dict's sequences.
+        days, alone_days = (
+            figures.pop("year")["days"],
+            alone_figures.pop("year")["days"],
+        )
+        for season in Season:
+            for name, value in days[season].items():
+                assert value == pytest.approx(alone_days[season][name], abs=1e-6)
         assert figures.pop("yearly_savings_gbp") == pytest.approx(
             alone_figures.pop("yearly_savings_gbp"), abs=1e-6
         )
@@ -443,3 +450,14 @@ def test_the_saving_for_each_year_of_the_horizon_comes_with_each_size() -> None:
             SELLING_SAVING_GBP * growth**2,
         ]
     )
+
+
+def test_a_size_comes_with_the_day_solved_for_each_season() -> None:
+    # 1 kW of load all day, and nothing fitted: every step's load is imported.
+    home = home_with([1.0] * STEPS, [0.0] * STEPS)
+
+    result = study_size(Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0), home=home)
+
+    assert set(result.year.days) == set(Season)
+    for day in result.year.days.values():
+        assert day.grid_import_kw == pytest.approx([1.0] * STEPS)

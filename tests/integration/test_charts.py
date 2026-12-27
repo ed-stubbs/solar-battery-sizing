@@ -1,19 +1,23 @@
+from datetime import datetime, timedelta
 from typing import Literal
 
 import plotly.graph_objects as go
 import pytest
 
 from solar_battery_sizing import (
+    DayResult,
     Size,
     SizeResult,
+    YearResult,
     cumulative_savings_chart,
     heatmaps,
     line_charts,
+    power_flows_chart,
 )
 
 
 def result(**changes: float | tuple[float, ...] | None) -> SizeResult:
-    values: dict[str, float | tuple[float, ...] | None] = {
+    values: dict[str, float | tuple[float, ...] | YearResult | None] = {
         "capital_cost_gbp": 0.0,
         "import_cost_gbp": 0.0,
         "export_income_gbp": 0.0,
@@ -25,6 +29,7 @@ def result(**changes: float | tuple[float, ...] | None) -> SizeResult:
         "payback_years": 0.0,
         "npv_gbp": 0.0,
         "irr_per_year": 0.0,
+        "year": YearResult(days={}),
     }
     return SizeResult(**(values | changes))  # ty: ignore[invalid-argument-type]  # built by name
 
@@ -299,3 +304,81 @@ def test_cumulative_savings_build_up_year_by_year_against_the_capital_cost() -> 
     assert (savings.name, cost.name) == ("Cumulative savings", "Capital cost")
     assert figure.layout.xaxis.title.text == "Year"
     assert figure.layout.yaxis.title.text == "£"
+
+
+def every_step(value: float) -> tuple[float, ...]:
+    return (value,) * 48
+
+
+def day_of_flows() -> DayResult:
+    """The same flows in every half hour: 5 kW comes in and 5 kW goes out."""
+    return DayResult(
+        import_cost_gbp=0.0,
+        export_income_gbp=0.0,
+        grid_import_kw=every_step(1.5),
+        grid_export_kw=every_step(0.5),
+        solar_used_kw=every_step(2.5),
+        charge_kw=every_step(0.75),
+        discharge_kw=every_step(0.5),
+        ev_charge_kw=every_step(1.75),
+        stored_kwh=(*[1.0] * 47, 3.0),
+    )
+
+
+def flows_figure() -> go.Figure:
+    return power_flows_chart(
+        day_of_flows(),
+        load_kw=every_step(2.0),
+        import_price_gbp_per_kwh=(*[0.09] * 14, *[0.25] * 34),
+    )
+
+
+def half_hours(count: int) -> list[datetime]:
+    """The times from one midnight, half an hour apart."""
+    return [datetime(2000, 1, 1) + timedelta(minutes=30 * at) for at in range(count)]
+
+
+def test_power_flows_stack_sources_above_zero_and_uses_below() -> None:
+    bars = [trace for trace in flows_figure().data if trace.type == "bar"]
+
+    # Solar is all that the home takes from it and all that it exports.
+    every_step_kw = {
+        "Solar": 3.0,
+        "Battery discharge": 0.5,
+        "Grid import": 1.5,
+        "Home": -2.0,
+        "EV": -1.75,
+        "Battery charge": -0.75,
+        "Export": -0.5,
+    }
+    assert [bar.name for bar in bars] == list(every_step_kw)
+    for bar in bars:
+        assert list(bar.y) == pytest.approx([every_step_kw[bar.name]] * 48)
+    for bar in bars:
+        # Each bar spans its own half hour.
+        assert list(bar.x) == half_hours(48)
+        assert (bar.offset, bar.width) == (0, 30 * 60 * 1000)
+    assert flows_figure().layout.barmode == "relative"
+
+
+def test_charge_level_and_import_price_share_the_time_axis_below() -> None:
+    figure = flows_figure()
+
+    traces = {trace.name: trace for trace in figure.data}
+    level, price = traces["Charge level"], traces["Import price"]
+    # The day repeats, so it starts at the level that it ends at.
+    assert list(level.x) == half_hours(49)
+    assert list(level.y) == pytest.approx([3.0, *[1.0] * 47, 3.0])
+    # Each price holds until the next half hour.
+    assert list(price.x) == half_hours(49)
+    assert list(price.y) == pytest.approx([*[0.09] * 14, *[0.25] * 35])
+    assert price.line.shape == "hv"
+    # One time axis serves both panels, so that hovering reads them together.
+    assert {trace.xaxis for trace in figure.data} == {None}
+    assert figure.layout.hoversubplots == "axis"
+    # The two share the lower panel, on an axis each.
+    assert (traces["Home"].yaxis, level.yaxis, price.yaxis) == (None, "y2", "y3")
+    assert figure.layout.yaxis2.domain[1] < figure.layout.yaxis.domain[0]
+    assert figure.layout.yaxis3.overlaying == "y2"
+    titles = [axis.title.text for axis in figure.select_yaxes()]
+    assert titles == ["Power (kW)", "Charge level (kWh)", "Import price (£/kWh)"]

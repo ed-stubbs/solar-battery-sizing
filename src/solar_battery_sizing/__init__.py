@@ -4,6 +4,7 @@ from solar_battery_sizing.charts import (
     cumulative_savings_chart,
     heatmaps,
     line_charts,
+    power_flows_chart,
 )
 from solar_battery_sizing.model import (
     Battery,
@@ -53,6 +54,7 @@ __all__ = [
     "heatmaps",
     "import_prices",
     "line_charts",
+    "power_flows_chart",
     "read_profiles",
     "solve_day",
     "solve_year",

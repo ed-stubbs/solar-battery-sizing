@@ -1,15 +1,17 @@
-"""Plotly figures of a design study. They write nothing, so any front end can use
-them.
+"""Plotly figures of a design study and of a day of the model. They write nothing,
+so any front end can use them.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from itertools import accumulate, groupby
 from typing import Literal
 
 import plotly.graph_objects as go
 
 from solar_battery_sizing.metrics import METRICS, Metric
+from solar_battery_sizing.model import STEP_HOURS, STEPS_PER_DAY, DayResult
 from solar_battery_sizing.study import Size, SizeResult
 
 # One hue, light to dark, for how much of something there is.
@@ -18,6 +20,13 @@ _SEQUENTIAL = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#0e3d7e"]
 _DIVERGING = ["#a82a2b", "#ec4647", "#efefef", "#338ced", "#0e3d7e"]
 _MISSING = "#8c8c8c"
 _LINE = "#2370cd"
+# One colour for each part of the home, whichever way its power flows.
+_SOLAR_COLOUR = "#f2a600"
+_BATTERY_COLOUR = "#00b894"
+_GRID_COLOUR = "#257de0"
+_HOME_COLOUR = "#f47230"
+_EV_COLOUR = "#6a4ce2"
+_PRICE_COLOUR = "#52514e"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +114,107 @@ def cumulative_savings_chart(result: SizeResult) -> go.Figure:
         hovermode="x unified",
         template="plotly_white",
         height=450,
+    )
+    return figure
+
+
+def power_flows_chart(
+    day: DayResult,
+    *,
+    load_kw: Sequence[float],
+    import_price_gbp_per_kwh: Sequence[float],
+) -> go.Figure:
+    """One day's power flows in two panels that share the time of day.
+
+    The top one stacks where power comes from above zero and where it goes below.
+    The bottom one shows the battery's charge level, with the import price on a
+    second axis. The load and prices are those the day was solved with.
+    """
+    # Only the time of day is shown, so any date does.
+    midnight = datetime(2000, 1, 1)
+    step_length = timedelta(hours=STEP_HOURS)
+    edges = [midnight + step_length * step for step in range(STEPS_PER_DAY + 1)]
+    solar_kw = [
+        used + exported
+        for used, exported in zip(day.solar_used_kw, day.grid_export_kw, strict=True)
+    ]
+    # In stacking order, outwards from zero.
+    sources = (
+        ("Solar", solar_kw, _SOLAR_COLOUR),
+        ("Battery discharge", day.discharge_kw, _BATTERY_COLOUR),
+        ("Grid import", day.grid_import_kw, _GRID_COLOUR),
+    )
+    uses = (
+        ("Home", load_kw, _HOME_COLOUR),
+        ("EV", day.ev_charge_kw, _EV_COLOUR),
+        ("Battery charge", day.charge_kw, _BATTERY_COLOUR),
+        ("Export", day.grid_export_kw, _GRID_COLOUR),
+    )
+    figure = go.Figure()
+    for flows, sign in ((sources, 1), (uses, -1)):
+        for name, power_kw, colour in flows:
+            figure.add_bar(
+                x=edges[:-1],
+                y=[sign * kw for kw in power_kw],
+                name=name,
+                offset=0,
+                width=step_length / timedelta(milliseconds=1),
+                # No outline: the template's is white, which glares on a dark page.
+                marker={"color": colour, "line": {"width": 0}},
+                # Without the sign: the name says which way the power flows.
+                customdata=list(power_kw),
+                hovertemplate="%{customdata:.2f} kW",
+            )
+    figure.add_scatter(
+        x=edges,
+        # The levels are at the end of each step, and the day repeats.
+        y=[day.stored_kwh[-1], *day.stored_kwh],
+        name="Charge level",
+        mode="lines",
+        line={"color": _BATTERY_COLOUR},
+        hovertemplate="%{y:.2f} kWh",
+        yaxis="y2",
+    )
+    figure.add_scatter(
+        x=edges,
+        # The last price is repeated, to draw it through the last step.
+        y=[*import_price_gbp_per_kwh, import_price_gbp_per_kwh[-1]],
+        name="Import price",
+        mode="lines",
+        line={"color": _PRICE_COLOUR, "shape": "hv", "dash": "dot"},
+        hovertemplate="£%{y:.3f} per kWh",
+        yaxis="y3",
+    )
+    figure.update_layout(
+        title={"text": "Power flows over a day"},
+        # One time axis for both panels, so that hovering can read them together.
+        xaxis={
+            "anchor": "y2",
+            "title": {"text": "Time of day"},
+            "tickformat": "%H:%M",
+            "hoverformat": "%H:%M",
+        },
+        yaxis={"domain": [0.42, 1], "title": {"text": "Power (kW)"}},
+        yaxis2={
+            "domain": [0, 0.34],
+            "title": {"text": "Charge level (kWh)"},
+            "rangemode": "tozero",
+        },
+        yaxis3={
+            "overlaying": "y2",
+            "side": "right",
+            "title": {"text": "Import price (£/kWh)"},
+            "rangemode": "tozero",
+            "showgrid": False,
+        },
+        barmode="relative",
+        # Below the chart: it wraps onto several lines, which would cover the title.
+        legend={"orientation": "h", "x": 0, "y": -0.12, "yanchor": "top"},
+        hovermode="x unified",
+        # Show both panels' values at the time hovered over.
+        hoversubplots="axis",
+        template="plotly_white",
+        height=650,
     )
     return figure
 

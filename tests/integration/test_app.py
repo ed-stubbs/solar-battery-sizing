@@ -19,9 +19,11 @@ from solar_battery_sizing import (
     Home,
     Period,
     Projection,
+    Season,
     Size,
     SizeResult,
     import_prices,
+    read_profiles,
     study_size,
 )
 
@@ -139,11 +141,20 @@ def test_the_baseline_stays_put_when_the_size_changes() -> None:
     assert after["This size"] != before["This size"]
 
 
-def savings_chart(app: AppTest) -> dict[str, list[float]]:
-    """The values along each line of the cumulative savings chart, by its name."""
+def chart(app: AppTest, title: str) -> dict[str, list[float]]:
+    """The values of each series on the chart with that title, by its name."""
     assert not app.exception
-    figure = json.loads(app.get("plotly_chart")[0].proto.spec)
+    figures = [json.loads(element.proto.spec) for element in app.get("plotly_chart")]
+    (figure,) = [f for f in figures if f["layout"]["title"]["text"] == title]
     return {trace["name"]: trace["y"] for trace in figure["data"]}
+
+
+def savings_chart(app: AppTest) -> dict[str, list[float]]:
+    return chart(app, "Cumulative savings against capital cost")
+
+
+def flows_chart(app: AppTest) -> dict[str, list[float]]:
+    return chart(app, "Power flows over a day")
 
 
 def test_cumulative_savings_are_charted_against_the_capital_cost() -> None:
@@ -455,3 +466,37 @@ def test_an_invalid_value_shows_what_to_change_in_place_of_results(
 
     assert not app.error
     assert app.metric
+
+
+def test_a_season_picker_chooses_the_day_of_power_flows() -> None:
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    days = study_size(size).year.days
+
+    app = run_app()
+
+    (picker,) = app.radio
+    assert picker.options == ["Winter", "Spring", "Summer", "Autumn"]
+    assert picker.value == Season.WINTER
+    winter = flows_chart(app)
+    assert winter["Charge level"][1:] == pytest.approx(days[Season.WINTER].stored_kwh)
+
+    picker.set_value(Season.SUMMER).run()
+
+    summer = flows_chart(app)
+    assert summer["Charge level"][1:] == pytest.approx(days[Season.SUMMER].stored_kwh)
+    load_kw = read_profiles().load_kw[Season.SUMMER]
+    assert summer["Home"] == pytest.approx([-kw for kw in load_kw])
+    assert summer["Solar"] != winter["Solar"]
+
+
+def test_the_power_flows_follow_the_sidebar() -> None:
+    app = run_app()
+    assert any(flows_chart(app)["Battery charge"])
+
+    set_size(app, solar_kwp=4, battery_kwh=0)
+
+    assert not any(flows_chart(app)["Battery charge"])
+
+    set_inputs(app, {"Cheap (£/kWh)": 0.05})
+
+    assert flows_chart(app)["Import price"][0] == pytest.approx(0.05)
