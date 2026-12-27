@@ -174,3 +174,11 @@ def test_a_broken_csv_file_is_rejected(
 
     with pytest.raises(ValueError, match=rf"load\.csv.*{message}"):
         read_profiles(load_csv=path)
+
+
+def test_an_empty_csv_file_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "load.csv"
+    path.write_text("")
+
+    with pytest.raises(ValueError, match=r"load\.csv.*no column"):
+        read_profiles(load_csv=path)

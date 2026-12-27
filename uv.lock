@@ -423,6 +423,7 @@ source = { editable = "." }
 dependencies = [
     { name = "highspy" },
     { name = "linopy" },
+    { name = "pandas" },
 ]
 
 [package.dev-dependencies]
@@ -436,6 +437,7 @@ dev = [
 requires-dist = [
     { name = "highspy", specifier = ">=1.16.1" },
     { name = "linopy", specifier = ">=0.10.1" },
+    { name = "pandas", specifier = ">=3.1.2" },
 ]
 
 [package.metadata.requires-dev]
