@@ -1,0 +1,20 @@
+# Model spec
+
+## What the model covers
+
+A UK home, priced in GBP. Numbers below are editable placeholders, not researched values.
+
+- **Home load** and **solar**: made-up profiles in editable CSV files, to be replaced by real data later.
+- **EV charging**: a fixed kWh per day, met in full. The optimiser chooses when to charge between 23:00 and 07:00, at up to 7 kW.
+- **Battery**: 90% round-trip efficiency; charge and discharge power of 0.5 kW per kWh of capacity; a small wear cost per kWh cycled. It can charge from grid or solar (grid charging has an on/off switch) and never exports to the grid.
+- **Grid import**: any price per time step. Default is a cheap overnight rate, a day rate and an evening peak.
+- **Grid export**: flat payment per kWh, with a kW limit on export.
+
+Battery size and solar size are the design variables of the study.
+
+## Method
+
+- 30-minute time step.
+- One example day per season, weighted by the days in that season. Each day is solved on its own, with the battery ending at the charge level it started with.
+- The whole day's load and solar are known in advance, so savings are a best case.
+- Built with `linopy`, solved with HiGHS (`highspy`).
