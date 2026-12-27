@@ -9,7 +9,7 @@ Read home load and solar from editable CSV files holding made-up profiles. Solve
 
 ## Acceptance criteria
 
-- [ ] Changing a CSV file changes the results
-- [ ] Each season's day starts and ends at the same battery charge level
-- [ ] Yearly totals equal the day totals weighted by days in each season
-- [ ] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
+- [x] Changing a CSV file changes the results
+- [x] Each season's day starts and ends at the same battery charge level
+- [x] Yearly totals equal the day totals weighted by days in each season
+- [x] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
