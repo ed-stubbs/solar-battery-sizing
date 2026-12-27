@@ -12,7 +12,13 @@ from solar_battery_sizing.charts import cumulative_savings_chart, power_flows_ch
 from solar_battery_sizing.metrics import METRICS, Metric
 from solar_battery_sizing.profiles import Season
 from solar_battery_sizing.sidebar import read_inputs
-from solar_battery_sizing.study import Home, Projection, SizeResult, study_size
+from solar_battery_sizing.study import (
+    Home,
+    Projection,
+    Size,
+    SizeResult,
+    study_size,
+)
 
 _COLUMNS = 4
 
@@ -58,20 +64,24 @@ def _show_comparison(result: SizeResult) -> None:
     st.caption("The baseline is the same home with no solar or battery.")
 
 
-def _show_power_flows(result: SizeResult, home: Home) -> None:
+def _show_power_flows(result: SizeResult, home: Home, size: Size) -> None:
     season = st.radio(
         "Season", list(Season), format_func=str.capitalize, horizontal=True
     )
     st.plotly_chart(
         power_flows_chart(
             result.year.days[season],
+            solar_kw=[
+                size.solar_size_kwp * kw_per_kwp
+                for kw_per_kwp in home.profiles.solar_kw_per_kwp[season]
+            ],
             load_kw=home.profiles.load_kw[season],
             import_price_gbp_per_kwh=home.import_price_gbp_per_kwh,
         )
     )
 
 
-def _show(result: SizeResult, home: Home, projection: Projection) -> None:
+def _show(result: SizeResult, home: Home, size: Size, projection: Projection) -> None:
     metrics = list(METRICS.values())
     for start in range(0, len(metrics), _COLUMNS):
         row = metrics[start : start + _COLUMNS]
@@ -90,7 +100,7 @@ def _show(result: SizeResult, home: Home, projection: Projection) -> None:
         "Costs and rates are placeholders, not researched values."
     )
     _show_comparison(result)
-    _show_power_flows(result, home)
+    _show_power_flows(result, home, size)
     st.plotly_chart(cumulative_savings_chart(result))
 
 
@@ -107,4 +117,4 @@ try:
 except ValueError as error:
     st.error(str(error))
 else:
-    _show(result, inputs.home, inputs.projection)
+    _show(result, inputs.home, inputs.size, inputs.projection)

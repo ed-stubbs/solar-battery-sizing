@@ -311,7 +311,9 @@ def every_step(value: float) -> tuple[float, ...]:
 
 
 def day_of_flows() -> DayResult:
-    """The same flows in every half hour: 5 kW comes in and 5 kW goes out."""
+    """The same flows in every half hour. With 3.75 kW generated, 0.75 kW of it
+    goes unused.
+    """
     return DayResult(
         import_cost_gbp=0.0,
         export_income_gbp=0.0,
@@ -328,6 +330,7 @@ def day_of_flows() -> DayResult:
 def flows_figure() -> go.Figure:
     return power_flows_chart(
         day_of_flows(),
+        solar_kw=every_step(3.75),
         load_kw=every_step(2.0),
         import_price_gbp_per_kwh=(*[0.09] * 14, *[0.25] * 34),
     )
@@ -341,15 +344,16 @@ def half_hours(count: int) -> list[datetime]:
 def test_power_flows_stack_sources_above_zero_and_uses_below() -> None:
     bars = [trace for trace in flows_figure().data if trace.type == "bar"]
 
-    # Solar is all that the home takes from it and all that it exports.
+    # Solar is all that is generated, whether or not anything takes it.
     every_step_kw = {
-        "Solar": 3.0,
+        "Solar": 3.75,
         "Battery discharge": 0.5,
         "Grid import": 1.5,
         "Home": -2.0,
         "EV": -1.75,
         "Battery charge": -0.75,
         "Export": -0.5,
+        "Unused solar": -0.75,
     }
     assert [bar.name for bar in bars] == list(every_step_kw)
     for bar in bars:

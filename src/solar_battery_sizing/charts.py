@@ -121,6 +121,7 @@ def cumulative_savings_chart(result: SizeResult) -> go.Figure:
 def power_flows_chart(
     day: DayResult,
     *,
+    solar_kw: Sequence[float],
     load_kw: Sequence[float],
     import_price_gbp_per_kwh: Sequence[float],
 ) -> go.Figure:
@@ -128,15 +129,19 @@ def power_flows_chart(
 
     The top one stacks where power comes from above zero and where it goes below.
     The bottom one shows the battery's charge level, with the import price on a
-    second axis. The load and prices are those the day was solved with.
+    second axis. The solar generation, load and prices are those the day was solved
+    with. Generation that the day does not use or export is shown as unused.
     """
     # Only the time of day is shown, so any date does.
     midnight = datetime(2000, 1, 1)
     step_length = timedelta(hours=STEP_HOURS)
     edges = [midnight + step_length * step for step in range(STEPS_PER_DAY + 1)]
-    solar_kw = [
-        used + exported
-        for used, exported in zip(day.solar_used_kw, day.grid_export_kw, strict=True)
+    unused_kw = [
+        # Never below zero: the solver can be out by a rounding error.
+        max(generated - used - exported, 0.0)
+        for generated, used, exported in zip(
+            solar_kw, day.solar_used_kw, day.grid_export_kw, strict=True
+        )
     ]
     # In stacking order, outwards from zero.
     sources = (
@@ -149,6 +154,7 @@ def power_flows_chart(
         ("EV", day.ev_charge_kw, _EV_COLOUR),
         ("Battery charge", day.charge_kw, _BATTERY_COLOUR),
         ("Export", day.grid_export_kw, _GRID_COLOUR),
+        ("Unused solar", unused_kw, _SOLAR_COLOUR),
     )
     figure = go.Figure()
     for flows, sign in ((sources, 1), (uses, -1)):
@@ -165,6 +171,8 @@ def power_flows_chart(
                 customdata=list(power_kw),
                 hovertemplate="%{customdata:.2f} kW",
             )
+    # Faded, to set it apart from the solar above that is all generation.
+    figure.update_traces(opacity=0.4, selector={"name": "Unused solar"})
     figure.add_scatter(
         x=edges,
         # The levels are at the end of each step, and the day repeats.

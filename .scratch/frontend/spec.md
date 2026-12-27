@@ -27,7 +27,7 @@ Re-solves on every change.
 
 - **Money figures**: every metric in the design study spec, saying so where a size never pays back or has no IRR.
 - **Baseline comparison**: year 1 import cost, export income and bill for the chosen size next to the baseline's, and the annual saving.
-- **Power flows**: one day, with a season picker, as two panels sharing the time axis. The top one stacks where power comes from (solar, battery discharge, grid import) above zero and where it goes (home, EV, battery charge, export) below zero. The bottom one shows the battery's charge level, with the import price on a second axis.
+- **Power flows**: one day, with a season picker, as two panels sharing the time axis. The top one stacks where power comes from (solar, battery discharge, grid import) above zero and where it goes (home, EV, battery charge, export, unused solar) below zero. Solar above zero is all that is generated. The bottom one shows the battery's charge level, with the import price on a second axis.
 - **Cumulative savings**: by year over the horizon, against the capital cost.
 
 ## Size grid page

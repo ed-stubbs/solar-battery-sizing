@@ -153,6 +153,10 @@ def savings_chart(app: AppTest) -> dict[str, list[float]]:
     return chart(app, "Cumulative savings against capital cost")
 
 
+# The series on the power flows chart that are not flows.
+NOT_FLOWS = ("Charge level", "Import price")
+
+
 def flows_chart(app: AppTest) -> dict[str, list[float]]:
     return chart(app, "Power flows over a day")
 
@@ -500,3 +504,20 @@ def test_the_power_flows_follow_the_sidebar() -> None:
     set_inputs(app, {"Cheap (£/kWh)": 0.05})
 
     assert flows_chart(app)["Import price"][0] == pytest.approx(0.05)
+
+
+def test_solar_that_nothing_takes_is_shown_as_unused() -> None:
+    app = run_app()
+    app.radio[0].set_value(Season.SUMMER).run()
+
+    flows = flows_chart(app)
+
+    # 4 kWp, all of it shown, though nothing is paid for what is exported.
+    kw_per_kwp = read_profiles().solar_kw_per_kwp[Season.SUMMER]
+    assert flows["Solar"] == pytest.approx([4 * kw for kw in kw_per_kwp])
+    assert min(flows["Unused solar"]) < 0
+    # With it, as much goes out as comes in, in every half hour.
+    bars = [y for name, y in flows.items() if name not in NOT_FLOWS]
+    assert [sum(step) for step in zip(*bars, strict=True)] == pytest.approx(
+        [0] * 48, abs=1e-6
+    )
