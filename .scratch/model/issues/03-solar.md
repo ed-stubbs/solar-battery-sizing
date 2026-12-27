@@ -10,5 +10,5 @@ Add a solar profile, scaled by solar size. Solar can supply the load or charge t
 ## Acceptance criteria
 
 - [ ] Solar supplying the load reduces grid import by the matching amount
-- [ ] Surplus solar can charge the battery, including with grid charging off
+- [ ] Surplus solar can charge the battery
 - [ ] Integration tests written first, and all checks in `CODING_STANDARDS.md` pass
