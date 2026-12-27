@@ -208,6 +208,34 @@ def test_a_line_chart_starts_on_the_smallest_fixed_size() -> None:
 
 
 @pytest.mark.parametrize(
+    ("varying", "choice"),
+    [("solar", "Battery 2 kWh"), ("battery", "Solar 4 kWp")],
+)
+def test_a_line_chart_can_start_by_holding_the_chosen_size_fixed(
+    varying: Literal["solar", "battery"], choice: str
+) -> None:
+    figures = line_charts(numbered_grid(), varying=varying, chosen=size(4.0, 2.0))
+
+    for figure in figures.values():
+        (menu,) = figure.layout.updatemenus
+        # The menu says which size is held.
+        assert menu.buttons[menu.active].label == choice
+        showing = [trace for trace in figure.data if trace.visible is not False]
+        assert showing == shown_after_choosing(figure, choice)
+
+
+def test_the_chosen_size_is_marked_on_every_heatmap() -> None:
+    figures = heatmaps(numbered_grid(), chosen=size(4.0, 2.0))
+
+    for figure in figures.values():
+        # On these axes, each cell spans half a unit either side of its index:
+        # 2 kWh is the second capacity and 4 kWp the second solar size.
+        assert figure.layout.shapes
+        for mark in figure.layout.shapes:
+            assert (mark.x0, mark.x1, mark.y0, mark.y1) == (0.5, 1.5, 0.5, 1.5)
+
+
+@pytest.mark.parametrize(
     ("varying", "varying_name", "axis"),
     [
         ("solar", "solar size", "Solar size (kWp)"),

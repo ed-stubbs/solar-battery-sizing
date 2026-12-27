@@ -6,7 +6,7 @@ from pathlib import Path
 
 import plotly.graph_objects as go
 
-from solar_battery_sizing.charts import heatmaps, line_charts
+from solar_battery_sizing.charts import grid_charts
 from solar_battery_sizing.study import (
     DEFAULT_BATTERY_CAPACITIES_KWH,
     DEFAULT_SOLAR_SIZES_KWP,
@@ -38,12 +38,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     grid = study_grid(
         solar_sizes_kwp=args.solar_kwp, battery_capacities_kwh=args.battery_kwh
     )
-    sections = {
-        "Heatmaps": heatmaps(grid),
-        "Against solar size": line_charts(grid, varying="solar"),
-        "Against battery capacity": line_charts(grid, varying="battery"),
-    }
-    args.path.write_text(_page(sections), encoding="utf-8")
+    args.path.write_text(_page(grid_charts(grid)), encoding="utf-8")
     print(f"Wrote {args.path}")
 
 

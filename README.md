@@ -16,6 +16,11 @@ building up against what it cost. The sidebar also sets the import and export
 prices, the times of the cheap and peak periods, the EV charging (done in the
 cheap period), and the costs and finance rates. These start at the defaults.
 
+The Size grid page compares every size under those inputs. "Run study" shows the
+same charts as the report below, with the chosen size outlined. Changing anything
+while it runs stops it. The results stay up, marked as out of date once an input
+they depend on changes.
+
 ## Design study report
 
 ```bash

@@ -461,3 +461,15 @@ def test_a_size_comes_with_the_day_solved_for_each_season() -> None:
     assert set(result.year.days) == set(Season)
     for day in result.year.days.values():
         assert day.grid_import_kw == pytest.approx([1.0] * STEPS)
+
+
+def test_the_grid_reports_how_many_of_its_sizes_are_studied() -> None:
+    reports: list[tuple[int, int]] = []
+
+    study_grid(
+        solar_sizes_kwp=[0.0, 1.0],
+        battery_capacities_kwh=[0.0, 1.0],
+        on_progress=lambda studied, total: reports.append((studied, total)),
+    )
+
+    assert reports == [(1, 4), (2, 4), (3, 4), (4, 4)]

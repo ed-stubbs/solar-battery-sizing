@@ -27,6 +27,8 @@ _MAX_INPUT = 1_000_000
 _HALF_HOURS = tuple(time(hour, minute) for hour in range(24) for minute in (0, 30))
 _COSTS = CostRates()
 _PROJECTION = Projection()
+# The session key under which the app leaves the inputs for its pages.
+_INPUTS = "inputs"
 # By session key. Rates are typed in percent.
 _DEFAULTS: dict[str, float | time] = {
     "solar_kwp": 4,
@@ -204,3 +206,13 @@ def read_inputs() -> Inputs:
             discount_rate_per_year=discount_rate_per_year,
         ),
     )
+
+
+def keep_inputs(inputs: Inputs) -> None:
+    """Leave the inputs where the page shown can get them."""
+    st.session_state[_INPUTS] = inputs
+
+
+def kept_inputs() -> Inputs:
+    """The inputs that the app read from the sidebar."""
+    return st.session_state[_INPUTS]

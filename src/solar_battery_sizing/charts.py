@@ -57,23 +57,44 @@ _BATTERY = _Axis(
 )
 
 
-def heatmaps(grid: Mapping[Size, SizeResult]) -> dict[str, go.Figure]:
-    """One heatmap for each metric across both sizes, keyed by the name of the
-    metric in `SizeResult`.
+def grid_charts(
+    grid: Mapping[Size, SizeResult], *, chosen: Size | None = None
+) -> dict[str, dict[str, go.Figure]]:
+    """Every chart of a grid of sizes, keyed by the heading of its section. A size
+    chosen by the reader is shown as `heatmaps` and `line_charts` show it.
     """
-    return {name: _heatmap(grid, metric) for name, metric in METRICS.items()}
+    return {
+        "Heatmaps": heatmaps(grid, chosen=chosen),
+        "Against solar size": line_charts(grid, varying="solar", chosen=chosen),
+        "Against battery capacity": line_charts(grid, varying="battery", chosen=chosen),
+    }
+
+
+def heatmaps(
+    grid: Mapping[Size, SizeResult], *, chosen: Size | None = None
+) -> dict[str, go.Figure]:
+    """One heatmap for each metric across both sizes, keyed by the name of the
+    metric in `SizeResult`. The chosen size, which must be in the grid, is
+    outlined.
+    """
+    return {name: _heatmap(grid, metric, chosen) for name, metric in METRICS.items()}
 
 
 def line_charts(
-    grid: Mapping[Size, SizeResult], *, varying: Literal["solar", "battery"]
+    grid: Mapping[Size, SizeResult],
+    *,
+    varying: Literal["solar", "battery"],
+    chosen: Size | None = None,
 ) -> dict[str, go.Figure]:
     """One line chart for each metric against the varying size, keyed by the name
     of the metric in `SizeResult`. A menu on each chooses the other size, which is
-    held fixed and starts at its smallest.
+    held fixed. It starts at that of the chosen size, which must be in the grid,
+    or else at its smallest.
     """
     along, fixed = (_SOLAR, _BATTERY) if varying == "solar" else (_BATTERY, _SOLAR)
+    held = None if chosen is None else fixed.value(chosen)
     return {
-        name: _line_chart(grid, metric, along=along, fixed=fixed)
+        name: _line_chart(grid, metric, along=along, fixed=fixed, held=held)
         for name, metric in METRICS.items()
     }
 
@@ -228,9 +249,15 @@ def power_flows_chart(
 
 
 def _line_chart(
-    grid: Mapping[Size, SizeResult], metric: Metric, *, along: _Axis, fixed: _Axis
+    grid: Mapping[Size, SizeResult],
+    metric: Metric,
+    *,
+    along: _Axis,
+    fixed: _Axis,
+    held: float | None,
 ) -> go.Figure:
     fixed_sizes = sorted({fixed.value(size) for size in grid})
+    start = 0 if held is None else fixed_sizes.index(held)
     traces = [
         _line_and_gaps(
             grid,
@@ -240,7 +267,7 @@ def _line_chart(
                 (size for size in grid if fixed.value(size) == fixed_size),
                 key=along.value,
             ),
-            visible=index == 0,
+            visible=index == start,
         )
         for index, fixed_size in enumerate(fixed_sizes)
     ]
@@ -269,6 +296,7 @@ def _line_chart(
         updatemenus=[
             {
                 "buttons": buttons,
+                "active": start,
                 "x": 1,
                 "xanchor": "right",
                 "y": 1,
@@ -342,7 +370,9 @@ def _shown(metric: Metric, variable: str) -> str:
     return f"£{number}" if metric.unit == "£" else f"{number} {metric.unit}"
 
 
-def _heatmap(grid: Mapping[Size, SizeResult], metric: Metric) -> go.Figure:
+def _heatmap(
+    grid: Mapping[Size, SizeResult], metric: Metric, chosen: Size | None
+) -> go.Figure:
     solar_sizes_kwp = sorted({size.solar_size_kwp for size in grid})
     battery_capacities_kwh = sorted({size.battery_capacity_kwh for size in grid})
     z = [
@@ -405,4 +435,17 @@ def _heatmap(grid: Mapping[Size, SizeResult], metric: Metric) -> go.Figure:
         template="plotly_white",
         height=500,
     )
+    if chosen is not None:
+        column = battery_capacities_kwh.index(chosen.battery_capacity_kwh)
+        row = solar_sizes_kwp.index(chosen.solar_size_kwp)
+        # A dark line inside a light one stands out from any colour of cell.
+        for colour, width in (("#ffffff", 5), ("#000000", 2)):
+            figure.add_shape(
+                type="rect",
+                x0=column - 0.5,
+                x1=column + 0.5,
+                y0=row - 0.5,
+                y1=row + 0.5,
+                line={"color": colour, "width": width},
+            )
     return figure

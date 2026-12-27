@@ -521,3 +521,109 @@ def test_solar_that_nothing_takes_is_shown_as_unused() -> None:
     assert [sum(step) for step in zip(*bars, strict=True)] == pytest.approx(
         [0] * 48, abs=1e-6
     )
+
+
+def open_grid_page(app: AppTest) -> AppTest:
+    return app.switch_page("grid_page.py").run()
+
+
+def open_one_size_page(app: AppTest) -> AppTest:
+    return app.switch_page("one_size_page.py").run()
+
+
+def test_the_sidebar_holds_from_one_page_to_the_other() -> None:
+    app = set_size(run_app(), solar_kwp=7, battery_kwh=11)
+    set_times(app, {"Peak to": time(21)})
+
+    open_grid_page(app)
+
+    assert [slider.value for slider in app.sidebar.slider] == [7, 11]
+    assert tariff_times(app)["Peak to"] == time(21)
+    # The grid page has no results until the study is run.
+    assert not app.metric
+    assert not app.get("plotly_chart")
+
+    set_inputs(app, {"Cheap (£/kWh)": 0.05})
+    open_one_size_page(app)
+
+    assert [slider.value for slider in app.sidebar.slider] == [7, 11]
+    assert number_inputs(app)["Cheap (£/kWh)"] == pytest.approx(0.05)
+    assert shown(app)["Capital cost"] == "£13,200"  # 1500 + 7*900 + 1000 + 11*400
+
+
+def run_study(app: AppTest) -> AppTest:
+    (button,) = [b for b in app.button if b.label == "Run study"]
+    # The full grid takes a while, the more so with other tests running.
+    return button.click().run(timeout=300)
+
+
+def figures(app: AppTest) -> dict[str, dict]:
+    """The charts on the page, by their titles."""
+    assert not app.exception
+    specs = [json.loads(element.proto.spec) for element in app.get("plotly_chart")]
+    return {spec["layout"]["title"]["text"]: spec for spec in specs}
+
+
+def marked_cell(figure: dict) -> tuple[float, float]:
+    """The column and row of the marked cell of a heatmap."""
+    mark = figure["layout"]["shapes"][0]
+    return (mark["x0"] + mark["x1"]) / 2, (mark["y0"] + mark["y1"]) / 2
+
+
+def held_size(figure: dict) -> str:
+    """The fixed size that a line chart is showing."""
+    (menu,) = figure["layout"]["updatemenus"]
+    return menu["buttons"][menu["active"]]["label"]
+
+
+def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
+    app = set_inputs(open_grid_page(run_app()), {"Solar rate (£/kWp)": 500.0})
+
+    run_study(app)
+
+    assert app.get("progress")[0].proto.value == 100
+    assert not app.warning
+    charts = figures(app)
+    # A heatmap and two line charts for each of the eight metrics, as in the report.
+    assert len(charts) == 24
+    capital = charts["Capital cost (£)"]["data"][0]
+    assert capital["y"] == list(range(11))
+    assert capital["x"] == list(range(21))
+    assert capital["z"][10][20] == 1500 + 10 * 500 + 1000 + 20 * 400
+    assert marked_cell(charts["Capital cost (£)"]) == (5, 4)
+    assert held_size(charts["NPV (£) against solar size"]) == "Battery 5 kWh"
+    assert held_size(charts["NPV (£) against battery capacity"]) == "Solar 4 kWp"
+
+    # Choosing another size leaves the results current, and moves the mark.
+    set_size(app, solar_kwp=2, battery_kwh=9)
+
+    assert not app.warning
+    charts = figures(app)
+    assert marked_cell(charts["Capital cost (£)"]) == (9, 2)
+    assert held_size(charts["NPV (£) against solar size"]) == "Battery 9 kWh"
+    assert held_size(charts["NPV (£) against battery capacity"]) == "Solar 2 kWp"
+
+    # Changing an input leaves them up, marked as out of date.
+    set_inputs(app, {"Solar rate (£/kWp)": 900.0})
+
+    assert "out of date" in app.warning[0].value
+    assert figures(app)["Capital cost (£)"]["data"][0] == capital
+
+    # They are kept while the other page is shown.
+    open_one_size_page(app)
+    open_grid_page(app)
+
+    assert "out of date" in app.warning[0].value
+    assert figures(app)["Capital cost (£)"]["data"][0] == capital
+
+    # An invalid input shows its error in place of them.
+    set_inputs(app, {"Day (£/kWh)": -0.1})
+
+    assert_no_results(app)
+    assert "import prices must not be negative" in app.error[0].value
+
+    # Back at the inputs they were studied with, they are current again.
+    set_inputs(app, {"Day (£/kWh)": 0.25, "Solar rate (£/kWp)": 500.0})
+
+    assert not app.warning
+    assert len(figures(app)) == 24

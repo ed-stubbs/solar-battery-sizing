@@ -1,6 +1,6 @@
 """Compare solar and battery sizes for one home, using the model."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from solar_battery_sizing.model import Battery, EvCharging, Export
@@ -159,11 +159,13 @@ def study_grid(
     home: Home | None = None,
     cost_rates: CostRates | None = None,
     projection: Projection | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> dict[Size, SizeResult]:
     """Study every pairing of the solar and battery sizes for a home.
 
     The results are keyed by size. The default grid takes about 45 s on an
-    Apple M2.
+    Apple M2. `on_progress` is called after each size, with the number of sizes
+    studied so far and the number in all.
     """
     if home is None:
         home = Home()
@@ -178,16 +180,18 @@ def study_grid(
         for battery_capacity_kwh in battery_capacities_kwh
         for solar_size_kwp in solar_sizes_kwp
     ]
-    return {
-        size: _size_result(
+    grid: dict[Size, SizeResult] = {}
+    for studied, size in enumerate(sizes, start=1):
+        grid[size] = _size_result(
             size,
             year=_solve(home, size),
             baseline=baseline,
             cost_rates=cost_rates,
             projection=projection,
         )
-        for size in sizes
-    }
+        if on_progress is not None:
+            on_progress(studied, len(sizes))
+    return grid
 
 
 def _size_result(
