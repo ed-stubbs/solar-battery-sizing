@@ -50,6 +50,10 @@ def solve_day(
             f"each profile needs {STEPS_PER_DAY} half-hour values, got "
             f"{len(load_kw)} loads and {len(import_price_gbp_per_kwh)} prices"
         )
+    # A negative price would pay the battery to waste energy by charging and
+    # discharging at once, which this linear model cannot rule out.
+    if any(price < 0 for price in import_price_gbp_per_kwh):
+        raise ValueError("import prices must not be negative")
     steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
     step_load_kw = pd.Series(list(load_kw), index=steps)
     step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)

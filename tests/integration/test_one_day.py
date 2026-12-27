@@ -89,3 +89,10 @@ def test_solving_prints_nothing(capfd: pytest.CaptureFixture[str]) -> None:
     solve_day([0.2] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=1.0))
 
     assert capfd.readouterr() == ("", "")
+
+
+def test_negative_import_prices_are_rejected() -> None:
+    price_gbp_per_kwh = [0.30] * (STEPS - 1) + [-0.01]
+
+    with pytest.raises(ValueError, match="negative"):
+        solve_day([0.2] * STEPS, price_gbp_per_kwh, Battery(capacity_kwh=1.0))
