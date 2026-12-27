@@ -1,17 +1,15 @@
 """Optimise one day of power flows in a home with solar and a battery."""
 
-import contextlib
 import functools
 import math
 import threading
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from unittest import mock
 
-import highspy
 import linopy
 import pandas as pd
-from linopy.solvers import Highs
+
+from solar_battery_sizing.kept_solver import KeptSolver
 
 STEPS_PER_DAY = 48
 STEP_HOURS = 24 / STEPS_PER_DAY
@@ -112,6 +110,34 @@ def solve_day(
     All profiles hold one value per half hour of the day, starting at midnight,
     and the day repeats: the battery ends at the charge level it started with.
     """
+    _check_load_and_prices(load_kw, import_price_gbp_per_kwh)
+    _check_battery(battery)
+    if solar is None:
+        solar = Solar(size_kwp=0.0, output_kw_per_kwp=[0.0] * STEPS_PER_DAY)
+    _check_solar(solar)
+    if export is None:
+        export = Export(price_gbp_per_kwh=0.0, limit_kw=0.0)
+    _check_export(export)
+    if ev is None:
+        ev = EvCharging(energy_kwh=0.0)
+    _check_ev(ev)
+
+    steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
+    day = _Day(
+        load_kw=pd.Series(list(load_kw), index=steps),
+        price_gbp_per_kwh=pd.Series(list(import_price_gbp_per_kwh), index=steps),
+        solar_kw=pd.Series(list(solar.output_kw_per_kwp), index=steps) * solar.size_kwp,
+        battery=battery,
+        export=export,
+        ev=ev,
+    )
+    with _SOLVE_LOCK:
+        return _day_model(day.export_pays_more_steps).solve(day)
+
+
+def _check_load_and_prices(
+    load_kw: Sequence[float], import_price_gbp_per_kwh: Sequence[float]
+) -> None:
     if not len(load_kw) == len(import_price_gbp_per_kwh) == STEPS_PER_DAY:
         raise ValueError(
             f"each profile needs {STEPS_PER_DAY} half-hour values, got "
@@ -121,11 +147,15 @@ def solve_day(
     # discharging at once, which this linear model cannot rule out.
     if any(price < 0 for price in import_price_gbp_per_kwh):
         raise ValueError("import prices must not be negative")
-    # Likewise, a negative wear cost would pay the battery to cycle for nothing.
+
+
+def _check_battery(battery: Battery) -> None:
+    # A negative wear cost would pay the battery to cycle for nothing.
     if battery.wear_cost_gbp_per_kwh < 0:
         raise ValueError("the wear cost must not be negative")
-    if solar is None:
-        solar = Solar(size_kwp=0.0, output_kw_per_kwp=[0.0] * STEPS_PER_DAY)
+
+
+def _check_solar(solar: Solar) -> None:
     if len(solar.output_kw_per_kwp) != STEPS_PER_DAY:
         raise ValueError(
             f"the solar profile needs {STEPS_PER_DAY} half-hour values, got "
@@ -135,12 +165,14 @@ def solve_day(
         kw_per_kwp < 0 for kw_per_kwp in solar.output_kw_per_kwp
     ):
         raise ValueError("solar size and output must not be negative")
-    if export is None:
-        export = Export(price_gbp_per_kwh=0.0, limit_kw=0.0)
+
+
+def _check_export(export: Export) -> None:
     if export.price_gbp_per_kwh < 0 or export.limit_kw < 0:
         raise ValueError("the export price and limit must not be negative")
-    if ev is None:
-        ev = EvCharging(energy_kwh=0.0)
+
+
+def _check_ev(ev: EvCharging) -> None:
     if ev.energy_kwh < 0 or ev.charge_kw < 0:
         raise ValueError("the EV energy and charger power must not be negative")
     window_kwh = ev.charge_kw * len(EV_WINDOW_STEPS) * STEP_HOURS
@@ -149,21 +181,48 @@ def solve_day(
             f"the EV can take at most {window_kwh:g} kWh between 23:00 and 07:00, "
             f"got {ev.energy_kwh:g}"
         )
-    steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
-    step_load_kw = pd.Series(list(load_kw), index=steps)
-    step_price_gbp_per_kwh = pd.Series(list(import_price_gbp_per_kwh), index=steps)
-    step_solar_kw = (
-        pd.Series(list(solar.output_kw_per_kwp), index=steps) * solar.size_kwp
-    )
-    # One meter cannot import and export at once. That only pays where export is
-    # worth more than import, so only those steps need the either/or choice.
-    export_pays_more_steps = steps[
-        step_price_gbp_per_kwh.lt(export.price_gbp_per_kwh).to_numpy()
-    ]
-    with _SOLVE_LOCK:
-        return _day_model(tuple(export_pays_more_steps)).solve(
-            step_load_kw, step_price_gbp_per_kwh, step_solar_kw, battery, export, ev
-        )
+
+
+@dataclass(frozen=True)
+class _Day:
+    """The checked inputs of one solve, with what follows directly from them."""
+
+    load_kw: pd.Series
+    price_gbp_per_kwh: pd.Series
+    solar_kw: pd.Series
+    battery: Battery
+    export: Export
+    ev: EvCharging
+
+    @property
+    def max_charge_kw(self) -> float:
+        return self._battery_power_kw(self.battery.charge_kw)
+
+    @property
+    def max_discharge_kw(self) -> float:
+        return self._battery_power_kw(self.battery.discharge_kw)
+
+    def _battery_power_kw(self, set_kw: float | None) -> float:
+        if set_kw is None:
+            return self.battery.capacity_kwh * POWER_KW_PER_KWH
+        return set_kw
+
+    @property
+    def max_ev_kw(self) -> pd.Series:
+        """The charger's power inside the charging window, and nothing outside."""
+        max_kw = pd.Series(0.0, index=self.load_kw.index)
+        max_kw.iloc[list(EV_WINDOW_STEPS)] = self.ev.charge_kw
+        return max_kw
+
+    @property
+    def export_pays_more_steps(self) -> tuple[int, ...]:
+        """The steps where export is worth more than import.
+
+        One meter cannot import and export at once. That only pays in these steps,
+        so only they need the either/or choice.
+        """
+        pays_more = self.price_gbp_per_kwh.lt(self.export.price_gbp_per_kwh)
+        return tuple(self.price_gbp_per_kwh.index[pays_more.to_numpy()])
 
 
 class _DayModel:
@@ -171,31 +230,42 @@ class _DayModel:
 
     Building it takes far longer than solving it. Its variables and constraints
     depend only on which steps need the import or export choice.
+
+    Bounds, coefficients and right-hand sides that depend on the inputs are
+    placeholders when built, and are all set before every solve.
     """
 
     def __init__(self, export_pays_more_steps: tuple[int, ...]) -> None:
+        self.choice_steps = pd.Index(export_pays_more_steps, name="step")
+        self.model = linopy.Model()
+        self._add_power_variables()
+        self._add_energy_balances()
+        self._add_battery_storage()
+        if export_pays_more_steps:
+            self._add_import_or_export_choice()
+        self.charge_unevenness = _Unevenness(self.model, self.charge_kw)
+        self.ev_unevenness = _Unevenness(self.model, self.ev_charge_kw)
+        self.solver = KeptSolver(self.model)
+
+    def _add_power_variables(self) -> None:
         steps = pd.RangeIndex(STEPS_PER_DAY, name="step")
-        self.export_pays_more_steps = pd.Index(export_pays_more_steps, name="step")
-        self.solver: Highs | None = None
-        model = self.model = linopy.Model()
 
-        # Bounds, coefficients and right-hand sides that depend on the inputs are
-        # placeholders here: `solve` sets them before every solve.
-        def add_power(name: str) -> linopy.Variable:
-            return model.add_variables(lower=0, coords=[steps], name=name)
+        def add(name: str) -> linopy.Variable:
+            return self.model.add_variables(lower=0, coords=[steps], name=name)
 
-        self.grid_import_kw = add_power("grid_import_kw")
-        self.solar_used_kw = add_power("solar_used_kw")
-        self.grid_export_kw = add_power("grid_export_kw")
-        self.charge_kw = add_power("charge_kw")
-        self.discharge_kw = add_power("discharge_kw")
-        self.stored_kwh = add_power("stored_kwh")
-        self.ev_charge_kw = add_power("ev_charge_kw")
+        self.grid_import_kw = add("grid_import_kw")
+        self.solar_used_kw = add("solar_used_kw")
+        self.grid_export_kw = add("grid_export_kw")
+        self.charge_kw = add("charge_kw")
+        self.discharge_kw = add("discharge_kw")
+        self.stored_kwh = add("stored_kwh")
+        self.ev_charge_kw = add("ev_charge_kw")
 
-        model.add_constraints(
+    def _add_energy_balances(self) -> None:
+        self.model.add_constraints(
             self.ev_charge_kw.sum() * STEP_HOURS == 0, name="ev_energy"
         )
-        model.add_constraints(
+        self.model.add_constraints(
             self.grid_import_kw
             + self.solar_used_kw
             + self.discharge_kw
@@ -206,29 +276,15 @@ class _DayModel:
         )
         # Only solar is exported, though the battery may run the home while it is
         # sold.
-        model.add_constraints(
+        self.model.add_constraints(
             self.solar_used_kw + self.grid_export_kw <= 0, name="solar_split"
         )
-        if export_pays_more_steps:
-            self.exporting = model.add_variables(
-                binary=True, coords=[self.export_pays_more_steps], name="exporting"
-            )
-            model.add_constraints(
-                self.grid_import_kw.sel(step=self.export_pays_more_steps)
-                + self.exporting
-                <= 0,
-                name="import_or_export",
-            )
-            model.add_constraints(
-                self.grid_export_kw.sel(step=self.export_pays_more_steps)
-                - self.exporting
-                <= 0,
-                name="export_only_if_exporting",
-            )
+
+    def _add_battery_storage(self) -> None:
         # `stored_kwh` is the level at the end of each step. Rolling it round makes
         # the first step follow the last, so the day ends at the level it started
         # with.
-        model.add_constraints(
+        self.model.add_constraints(
             self.stored_kwh
             - self.stored_kwh.roll(step=1)
             - self.charge_kw * (ONE_WAY_EFFICIENCY * STEP_HOURS)
@@ -236,70 +292,74 @@ class _DayModel:
             == 0,
             name="storage",
         )
-        self.charge_unevenness = _Unevenness(model, self.charge_kw)
-        self.ev_unevenness = _Unevenness(model, self.ev_charge_kw)
 
-    def solve(
-        self,
-        step_load_kw: pd.Series,
-        step_price_gbp_per_kwh: pd.Series,
-        step_solar_kw: pd.Series,
-        battery: Battery,
-        export: Export,
-        ev: EvCharging,
-    ) -> DayResult:
-        model = self.model
-        default_kw = battery.capacity_kwh * POWER_KW_PER_KWH
-        max_charge_kw = default_kw if battery.charge_kw is None else battery.charge_kw
-        max_discharge_kw = (
-            default_kw if battery.discharge_kw is None else battery.discharge_kw
+    def _add_import_or_export_choice(self) -> None:
+        self.exporting = self.model.add_variables(
+            binary=True, coords=[self.choice_steps], name="exporting"
         )
-        step_max_ev_kw = pd.Series(0.0, index=step_load_kw.index)
-        step_max_ev_kw.iloc[list(EV_WINDOW_STEPS)] = ev.charge_kw
+        self.model.add_constraints(
+            self.grid_import_kw.sel(step=self.choice_steps) + self.exporting <= 0,
+            name="import_or_export",
+        )
+        self.model.add_constraints(
+            self.grid_export_kw.sel(step=self.choice_steps) - self.exporting <= 0,
+            name="export_only_if_exporting",
+        )
 
-        self.solar_used_kw.update(upper=step_solar_kw)
-        self.grid_export_kw.update(upper=export.limit_kw)
-        self.charge_kw.update(upper=max_charge_kw)
-        self.discharge_kw.update(upper=max_discharge_kw)
-        self.stored_kwh.update(upper=battery.capacity_kwh)
-        self.ev_charge_kw.update(upper=step_max_ev_kw)
-        model.constraints["ev_energy"].update(rhs=ev.energy_kwh)
-        model.constraints["balance"].update(rhs=step_load_kw)
-        model.constraints["solar_split"].update(rhs=step_solar_kw)
-        choice_steps = self.export_pays_more_steps
-        if len(choice_steps) > 0:
-            max_import_kw = (
-                step_load_kw[choice_steps]
-                + max_charge_kw
-                + step_max_ev_kw[choice_steps]
-            )
-            model.constraints["import_or_export"].update(
-                self.grid_import_kw.sel(step=choice_steps)
-                + self.exporting * max_import_kw
-                <= max_import_kw
-            )
-            model.constraints["export_only_if_exporting"].update(
-                self.grid_export_kw.sel(step=choice_steps)
-                - self.exporting * export.limit_kw
-                <= 0
-            )
-        self.charge_unevenness.set_max_kw(max_charge_kw)
-        self.ev_unevenness.set_max_kw(ev.charge_kw)
+    def solve(self, day: _Day) -> DayResult:
+        self._set_power_limits(day)
+        self._set_energy_balances(day)
+        if len(self.choice_steps) > 0:
+            self._set_import_or_export_choice(day)
+        self.charge_unevenness.set_max_kw(day.max_charge_kw)
+        self.ev_unevenness.set_max_kw(day.ev.charge_kw)
+        import_cost_gbp, export_income_gbp = self._set_objective(day)
+        self.solver.solve()
+        return self._result(import_cost_gbp, export_income_gbp)
 
+    def _set_power_limits(self, day: _Day) -> None:
+        self.solar_used_kw.update(upper=day.solar_kw)
+        self.grid_export_kw.update(upper=day.export.limit_kw)
+        self.charge_kw.update(upper=day.max_charge_kw)
+        self.discharge_kw.update(upper=day.max_discharge_kw)
+        self.stored_kwh.update(upper=day.battery.capacity_kwh)
+        self.ev_charge_kw.update(upper=day.max_ev_kw)
+
+    def _set_energy_balances(self, day: _Day) -> None:
+        self.model.constraints["ev_energy"].update(rhs=day.ev.energy_kwh)
+        self.model.constraints["balance"].update(rhs=day.load_kw)
+        self.model.constraints["solar_split"].update(rhs=day.solar_kw)
+
+    def _set_import_or_export_choice(self, day: _Day) -> None:
+        steps = self.choice_steps
+        max_import_kw = day.load_kw[steps] + day.max_charge_kw + day.max_ev_kw[steps]
+        self.model.constraints["import_or_export"].update(
+            self.grid_import_kw.sel(step=steps) + self.exporting * max_import_kw
+            <= max_import_kw
+        )
+        self.model.constraints["export_only_if_exporting"].update(
+            self.grid_export_kw.sel(step=steps) - self.exporting * day.export.limit_kw
+            <= 0
+        )
+
+    def _set_objective(
+        self, day: _Day
+    ) -> tuple[linopy.LinearExpression, linopy.LinearExpression]:
+        """Set what is minimised, and return the two parts of it that are billed."""
         import_cost_gbp = (
-            self.grid_import_kw * (step_price_gbp_per_kwh * STEP_HOURS)
+            self.grid_import_kw * (day.price_gbp_per_kwh * STEP_HOURS)
         ).sum()
+        export_income_gbp = self.grid_export_kw.sum() * (
+            day.export.price_gbp_per_kwh * STEP_HOURS
+        )
         wear_cost_gbp = self.discharge_kw.sum() * (
-            battery.wear_cost_gbp_per_kwh * STEP_HOURS
+            day.battery.wear_cost_gbp_per_kwh * STEP_HOURS
         )
         tie_break_gbp = self.grid_import_kw.sum() * (
             IMPORT_TIE_BREAK_GBP_PER_KWH * STEP_HOURS
         )
-        export_income_gbp = self.grid_export_kw.sum() * (
-            export.price_gbp_per_kwh * STEP_HOURS
-        )
         unevenness = self.charge_unevenness.score + self.ev_unevenness.score
-        model.add_objective(
+        self.model.add_objective(
             import_cost_gbp
             - export_income_gbp
             + wear_cost_gbp
@@ -307,8 +367,13 @@ class _DayModel:
             + unevenness * SMOOTHING_WEIGHT_GBP,
             overwrite=True,
         )
-        self._run_solver()
+        return import_cost_gbp, export_income_gbp
 
+    def _result(
+        self,
+        import_cost_gbp: linopy.LinearExpression,
+        export_income_gbp: linopy.LinearExpression,
+    ) -> DayResult:
         return DayResult(
             # Not the objective value: that also holds the wear cost and tie-break.
             import_cost_gbp=float(import_cost_gbp.solution),
@@ -322,50 +387,10 @@ class _DayModel:
             stored_kwh=_values(self.stored_kwh),
         )
 
-    def _run_solver(self) -> None:
-        """Hand the solver what has changed since the last solve, and run it."""
-        with _quiet_highs():
-            if self.solver is None:
-                self.solver = Highs.from_model(
-                    self.model,
-                    io_api="direct",
-                    track_updates=True,
-                    # Where there is an either/or choice, solve it exactly.
-                    options={"output_flag": False, "mip_rel_gap": 0.0},
-                )
-            else:
-                self.solver.update(self.model)
-        # Start afresh, so that which of several equally cheap schedules comes
-        # back does not depend on what was solved before.
-        self.solver.solver_model.clearSolver()
-        result = self.solver.solve(assign=True)
-        if not result.status.is_ok:
-            raise RuntimeError(
-                "solver did not find an optimum: "
-                f"{result.status.termination_condition.value}"
-            )
-
 
 @functools.lru_cache(maxsize=8)
 def _day_model(export_pays_more_steps: tuple[int, ...]) -> _DayModel:
     return _DayModel(export_pays_more_steps)
-
-
-class _SilentHighs(highspy.Highs):
-    def __init__(self) -> None:
-        super().__init__()
-        self.setOptionValue("output_flag", False)
-
-
-@contextlib.contextmanager
-def _quiet_highs() -> Generator[None]:
-    """Stop HiGHS printing its banner while linopy builds it.
-
-    linopy applies its options only after adding the variables, which is when
-    HiGHS prints.
-    """
-    with mock.patch.object(highspy, "Highs", _SilentHighs):
-        yield
 
 
 class _Unevenness:
