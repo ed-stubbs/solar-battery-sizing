@@ -9,9 +9,11 @@ dependencies = [
     "linopy>=0.10.1",
     "pandas>=3.1.2",
     "plotly>=7.3.0",
+    "streamlit>=1.69.0",
 ]
 
 [project.scripts]
+solar-battery-app = "solar_battery_sizing.launch:main"
 solar-battery-report = "solar_battery_sizing.report:main"
 
 [dependency-groups]

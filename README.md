@@ -3,6 +3,15 @@
 A small optimisation model of domestic power use, used to size a home solar and
 battery system.
 
+## App
+
+```bash
+uv run solar-battery-app
+```
+
+This starts a local web app and opens it in a browser. Choose a solar and battery
+size in the sidebar to see its money figures for the default home.
+
 ## Design study report
 
 ```bash

@@ -9,6 +9,7 @@ from typing import Literal
 
 import plotly.graph_objects as go
 
+from solar_battery_sizing.metrics import METRICS, Metric
 from solar_battery_sizing.study import Size, SizeResult
 
 # One hue, light to dark, for how much of something there is.
@@ -47,77 +48,11 @@ _BATTERY = _Axis(
 )
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Metric:
-    """How one metric of `SizeResult` is shown."""
-
-    value: Callable[[SizeResult], float | None]
-    title: str
-    unit: str
-    number_format: str = ",.0f"
-    signed: bool = False
-    # Shown for a size with no value: in its cell, and in full on hover.
-    missing_label: str = ""
-    missing_reason: str = ""
-
-
-def _irr_percent(result: SizeResult) -> float | None:
-    return None if result.irr_per_year is None else 100 * result.irr_per_year
-
-
-_METRICS = {
-    "capital_cost_gbp": _Metric(
-        value=lambda result: result.capital_cost_gbp, title="Capital cost", unit="£"
-    ),
-    "import_cost_gbp": _Metric(
-        value=lambda result: result.import_cost_gbp,
-        title="Import cost, year 1",
-        unit="£",
-    ),
-    "export_income_gbp": _Metric(
-        value=lambda result: result.export_income_gbp,
-        title="Export income, year 1",
-        unit="£",
-    ),
-    "annual_saving_gbp": _Metric(
-        value=lambda result: result.annual_saving_gbp,
-        title="Annual saving, year 1",
-        unit="£",
-    ),
-    "net_savings_gbp": _Metric(
-        value=lambda result: result.net_savings_gbp,
-        title="Net savings",
-        unit="£",
-        signed=True,
-    ),
-    "payback_years": _Metric(
-        value=lambda result: result.payback_years,
-        title="Payback",
-        unit="years",
-        number_format=".1f",
-        missing_label="never",
-        missing_reason="never pays back within the horizon",
-    ),
-    "npv_gbp": _Metric(
-        value=lambda result: result.npv_gbp, title="NPV", unit="£", signed=True
-    ),
-    "irr_per_year": _Metric(
-        value=_irr_percent,
-        title="IRR",
-        unit="%",
-        number_format=".1f",
-        signed=True,
-        missing_label="none",
-        missing_reason="no IRR: nothing spent or nothing saved",
-    ),
-}
-
-
 def heatmaps(grid: Mapping[Size, SizeResult]) -> dict[str, go.Figure]:
     """One heatmap for each metric across both sizes, keyed by the name of the
     metric in `SizeResult`.
     """
-    return {name: _heatmap(grid, metric) for name, metric in _METRICS.items()}
+    return {name: _heatmap(grid, metric) for name, metric in METRICS.items()}
 
 
 def line_charts(
@@ -130,12 +65,12 @@ def line_charts(
     along, fixed = (_SOLAR, _BATTERY) if varying == "solar" else (_BATTERY, _SOLAR)
     return {
         name: _line_chart(grid, metric, along=along, fixed=fixed)
-        for name, metric in _METRICS.items()
+        for name, metric in METRICS.items()
     }
 
 
 def _line_chart(
-    grid: Mapping[Size, SizeResult], metric: _Metric, *, along: _Axis, fixed: _Axis
+    grid: Mapping[Size, SizeResult], metric: Metric, *, along: _Axis, fixed: _Axis
 ) -> go.Figure:
     fixed_sizes = sorted({fixed.value(size) for size in grid})
     traces = [
@@ -191,7 +126,7 @@ def _line_chart(
 
 def _line_and_gaps(
     grid: Mapping[Size, SizeResult],
-    metric: _Metric,
+    metric: Metric,
     *,
     along: _Axis,
     sizes: Sequence[Size],
@@ -242,14 +177,14 @@ def _one_label_per_run(values: Sequence[float | None], label: str) -> list[str]:
     return texts
 
 
-def _shown(metric: _Metric, variable: str) -> str:
+def _shown(metric: Metric, variable: str) -> str:
     """The hover text for the metric's value, taken from the named Plotly
     variable."""
     number = f"%{{{variable}:{metric.number_format}}}"
     return f"£{number}" if metric.unit == "£" else f"{number} {metric.unit}"
 
 
-def _heatmap(grid: Mapping[Size, SizeResult], metric: _Metric) -> go.Figure:
+def _heatmap(grid: Mapping[Size, SizeResult], metric: Metric) -> go.Figure:
     solar_sizes_kwp = sorted({size.solar_size_kwp for size in grid})
     battery_capacities_kwh = sorted({size.battery_capacity_kwh for size in grid})
     z = [
