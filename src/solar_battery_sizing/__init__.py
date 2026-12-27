@@ -9,6 +9,12 @@ from solar_battery_sizing.model import (
     solve_day,
 )
 from solar_battery_sizing.profiles import Profiles, Season, read_profiles
+from solar_battery_sizing.study import (
+    CostRates,
+    Home,
+    SizeResult,
+    study_size,
+)
 from solar_battery_sizing.year import (
     DAYS_IN_SEASON,
     DEFAULT_IMPORT_PRICE_GBP_PER_KWH,
@@ -20,14 +26,18 @@ __all__ = [
     "DAYS_IN_SEASON",
     "DEFAULT_IMPORT_PRICE_GBP_PER_KWH",
     "Battery",
+    "CostRates",
     "DayResult",
     "EvCharging",
     "Export",
+    "Home",
     "Profiles",
     "Season",
+    "SizeResult",
     "Solar",
     "YearResult",
     "read_profiles",
     "solve_day",
     "solve_year",
+    "study_size",
 ]
