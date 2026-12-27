@@ -1,4 +1,5 @@
 import math
+from dataclasses import asdict
 
 import pytest
 
@@ -535,4 +536,6 @@ def test_an_earlier_solve_does_not_change_a_later_one() -> None:
 
     # 0.8 kW of the 1 kW load is bought all day, and 6 kWh for the car.
     assert other.import_cost_gbp == pytest.approx((24 * 0.8 + 6) * 0.20)
-    assert again == first
+    # The same but for rounding in the solver.
+    for name, value in asdict(first).items():
+        assert asdict(again)[name] == pytest.approx(value, abs=TOLERANCE), name

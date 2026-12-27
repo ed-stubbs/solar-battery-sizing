@@ -19,9 +19,14 @@ solar-battery-report = "solar_battery_sizing.report:main"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
     "ty>=1.5.0",
 ]
+
+[tool.pytest]
+# Run the tests on 4 processes at once. `-n 0` runs them in one, to debug.
+addopts = ["-n", "4"]
 
 [tool.ruff.lint]
 extend-select = [
