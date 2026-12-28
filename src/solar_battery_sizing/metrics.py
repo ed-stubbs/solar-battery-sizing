@@ -15,6 +15,8 @@ class Metric:
     unit: str
     number_format: str = ",.0f"
     signed: bool = False
+    # A total over the horizon, which its charts name.
+    over_horizon: bool = False
     # For a size with no value: a short label, and the reason in full.
     missing_label: str = ""
     missing_reason: str = ""
@@ -49,6 +51,7 @@ METRICS = {
         title="Net savings",
         unit="£",
         signed=True,
+        over_horizon=True,
     ),
     "payback_years": Metric(
         value=lambda result: result.payback_years,

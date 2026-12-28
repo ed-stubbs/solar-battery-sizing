@@ -10,6 +10,7 @@ from solar_battery_sizing import (
     SizeResult,
     YearResult,
     cumulative_savings_chart,
+    grid_charts,
     heatmaps,
     line_charts,
     power_flows_chart,
@@ -23,7 +24,7 @@ def result(**changes: float | tuple[float, ...] | None) -> SizeResult:
         "export_income_gbp": 0.0,
         "baseline_import_cost_gbp": 0.0,
         "baseline_export_income_gbp": 0.0,
-        "yearly_savings_gbp": (0.0,),
+        "yearly_savings_gbp": (0.0,) * 15,
         "annual_saving_gbp": 0.0,
         "net_savings_gbp": 0.0,
         "payback_years": 0.0,
@@ -79,7 +80,7 @@ def test_there_is_one_heatmap_per_metric_across_both_sizes() -> None:
         ("import_cost_gbp", "Import cost, year 1", "£"),
         ("export_income_gbp", "Export income, year 1", "£"),
         ("annual_saving_gbp", "Annual saving, year 1", "£"),
-        ("net_savings_gbp", "Net savings", "£"),
+        ("net_savings_gbp", "Net savings over 15 years", "£"),
         ("payback_years", "Payback", "years"),
         ("npv_gbp", "NPV", "£"),
         ("irr_per_year", "IRR", "%"),
@@ -414,3 +415,80 @@ def test_charge_level_and_import_price_share_the_time_axis_below() -> None:
     assert figure.layout.yaxis3.overlaying == "y2"
     titles = [axis.title.text for axis in figure.select_yaxes()]
     assert titles == ["Power (kW)", "Charge level (kWh)", "Import price (£/kWh)"]
+
+
+def test_the_charts_of_a_grid_put_the_most_important_first() -> None:
+    sections = grid_charts(numbered_grid())
+
+    def shown_as(figure: go.Figure) -> str:
+        """A heatmap by its title, and a line chart by what it is against too."""
+        return figure.layout.title.text
+
+    assert [
+        (
+            section.heading,
+            [[shown_as(figure) for figure in row] for row in section.rows],
+        )
+        for section in sections
+    ] == [
+        ("Is it worth it?", [["NPV (£)"], ["Payback (years)"]]),
+        (
+            "What you pay and get back",
+            [["Capital cost (£)"], ["Annual saving, year 1 (£)"]],
+        ),
+        ("Other measures of return", [["IRR (%)"], ["Net savings over 15 years (£)"]]),
+        (
+            "How each size matters",
+            [
+                pair("NPV (£)"),
+                pair("Payback (years)"),
+                pair("Annual saving, year 1 (£)"),
+            ],
+        ),
+        (
+            "Appendix",
+            [
+                ["Import cost, year 1 (£)"],
+                ["Export income, year 1 (£)"],
+                pair("Capital cost (£)"),
+                pair("IRR (%)"),
+                pair("Net savings over 15 years (£)"),
+                pair("Import cost, year 1 (£)"),
+                pair("Export income, year 1 (£)"),
+            ],
+        ),
+    ]
+
+
+def pair(title: str) -> list[str]:
+    """The titles of a metric's two line charts, side by side."""
+    return [f"{title} against solar size", f"{title} against battery capacity"]
+
+
+def test_the_charts_of_a_grid_show_the_chosen_size() -> None:
+    sections = grid_charts(numbered_grid(), chosen=size(4.0, 2.0))
+
+    for section in sections:
+        for row in section.rows:
+            for figure in row:
+                if figure.layout.updatemenus:
+                    (menu,) = figure.layout.updatemenus
+                    assert menu.buttons[menu.active].label in {
+                        "Battery 2 kWh",
+                        "Solar 4 kWp",
+                    }
+                else:
+                    assert figure.layout.shapes
+
+
+@pytest.mark.parametrize(("years", "over"), [(1, "over 1 year"), (10, "over 10 years")])
+def test_net_savings_charts_say_how_many_years_they_count(
+    years: int, over: str
+) -> None:
+    grid = {size(1.0, 0.0): result(yearly_savings_gbp=(0.0,) * years)}
+
+    heatmap = heatmaps(grid)["net_savings_gbp"]
+    line = line_charts(grid, varying="solar")["net_savings_gbp"]
+
+    assert heatmap.layout.title.text == f"Net savings {over} (£)"
+    assert line.layout.title.text == f"Net savings {over} (£) against solar size"

@@ -49,11 +49,12 @@ def _run_study(inputs: Inputs) -> None:
 
 
 def _show_charts(study: _Study, chosen: Size) -> None:
-    for heading, figures in grid_charts(study.grid, chosen=chosen).items():
-        st.subheader(heading)
-        # One to a row, as in the report: the heatmaps have many cells across.
-        for figure in figures.values():
-            st.plotly_chart(figure)
+    for section in grid_charts(study.grid, chosen=chosen):
+        st.subheader(section.heading)
+        # Laid out as in the report.
+        for row in section.rows:
+            for column, figure in zip(st.columns(len(row)), row, strict=True):
+                column.plotly_chart(figure)
 
 
 inputs = kept_inputs()

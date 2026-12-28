@@ -1,6 +1,7 @@
 """Model of domestic power use, for sizing a home solar and battery system."""
 
 from solar_battery_sizing.charts import (
+    Section,
     cumulative_savings_chart,
     grid_charts,
     heatmaps,
@@ -49,6 +50,7 @@ __all__ = [
     "Profiles",
     "Projection",
     "Season",
+    "Section",
     "Size",
     "SizeResult",
     "Solar",

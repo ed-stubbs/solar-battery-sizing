@@ -637,6 +637,13 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
     charts = figures(app)
     # A heatmap and two line charts for each of the eight metrics, as in the report.
     assert len(charts) == 24
+    assert [heading.value for heading in app.subheader] == [
+        "Is it worth it?",
+        "What you pay and get back",
+        "Other measures of return",
+        "How each size matters",
+        "Appendix",
+    ]
     capital = charts["Capital cost (£)"]["data"][0]
     assert capital["y"] == list(range(11))
     assert capital["x"] == list(range(31))

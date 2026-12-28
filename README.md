@@ -29,8 +29,11 @@ uv run solar-battery-report
 ```
 
 This studies the default home for solar 0-10 kW and battery 0-30 kWh, in steps of
-1, and writes `report.html`: a heatmap of every metric across both sizes, then line
-charts of every metric against each size, with a menu to choose the size held fixed.
+1, and writes `report.html`. It states the finance assumptions, then shows a
+heatmap of every metric across both sizes and line charts of every metric against
+each size, with a menu to choose the size held fixed. The most important come first:
+NPV and payback, then costs and savings, other returns, how each size matters, and
+an appendix.
 It takes about 15 s on an Apple M2. Open the file in a browser; it works offline.
 
 Name another file as an argument, or give other sizes:

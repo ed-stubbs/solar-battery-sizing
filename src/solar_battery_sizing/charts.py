@@ -57,17 +57,56 @@ _BATTERY = _Axis(
 )
 
 
+@dataclass(frozen=True)
+class Section:
+    """Charts under one heading, in rows to be read from the top. The charts of a
+    row belong side by side.
+    """
+
+    heading: str
+    rows: tuple[tuple[go.Figure, ...], ...]
+
+
 def grid_charts(
     grid: Mapping[Size, SizeResult], *, chosen: Size | None = None
-) -> dict[str, dict[str, go.Figure]]:
-    """Every chart of a grid of sizes, keyed by the heading of its section. A size
-    chosen by the reader is shown as `heatmaps` and `line_charts` show it.
+) -> tuple[Section, ...]:
+    """Every chart of a grid of sizes, in sections that put the most important
+    first. A size chosen by the reader is shown as `heatmaps` and `line_charts`
+    show it.
     """
-    return {
-        "Heatmaps": heatmaps(grid, chosen=chosen),
-        "Against solar size": line_charts(grid, varying="solar", chosen=chosen),
-        "Against battery capacity": line_charts(grid, varying="battery", chosen=chosen),
-    }
+    maps = heatmaps(grid, chosen=chosen)
+    against_solar = line_charts(grid, varying="solar", chosen=chosen)
+    against_battery = line_charts(grid, varying="battery", chosen=chosen)
+
+    def alone(*names: str) -> tuple[tuple[go.Figure, ...], ...]:
+        return tuple((maps[name],) for name in names)
+
+    def paired(*names: str) -> tuple[tuple[go.Figure, ...], ...]:
+        return tuple((against_solar[name], against_battery[name]) for name in names)
+
+    return (
+        Section("Is it worth it?", alone("npv_gbp", "payback_years")),
+        Section(
+            "What you pay and get back",
+            alone("capital_cost_gbp", "annual_saving_gbp"),
+        ),
+        Section("Other measures of return", alone("irr_per_year", "net_savings_gbp")),
+        Section(
+            "How each size matters",
+            paired("npv_gbp", "payback_years", "annual_saving_gbp"),
+        ),
+        Section(
+            "Appendix",
+            alone("import_cost_gbp", "export_income_gbp")
+            + paired(
+                "capital_cost_gbp",
+                "irr_per_year",
+                "net_savings_gbp",
+                "import_cost_gbp",
+                "export_income_gbp",
+            ),
+        ),
+    )
 
 
 def heatmaps(
@@ -289,7 +328,7 @@ def _line_chart(
     ]
     figure = go.Figure([trace for its_traces in traces for trace in its_traces])
     figure.update_layout(
-        title={"text": f"{metric.title} ({metric.unit}) against {along.name}"},
+        title={"text": f"{_heading(grid, metric)} against {along.name}"},
         xaxis={"title": {"text": along.title}},
         yaxis={"title": {"text": metric.unit}, "rangemode": "tozero"},
         yaxis2={"overlaying": "y", "range": [0, 1], "visible": False},
@@ -363,6 +402,18 @@ def _one_label_per_run(values: Sequence[float | None], label: str) -> list[str]:
     return texts
 
 
+def _heading(grid: Mapping[Size, SizeResult], metric: Metric) -> str:
+    """What a chart of the metric is headed: its name, the years it is a total
+    over, if it is one, and its unit.
+    """
+    over = ""
+    if metric.over_horizon:
+        # Every size of a grid is projected over the same horizon.
+        years = len(next(iter(grid.values())).yearly_savings_gbp)
+        over = f" over {years} {'year' if years == 1 else 'years'}"
+    return f"{metric.title}{over} ({metric.unit})"
+
+
 def _shown(metric: Metric, variable: str) -> str:
     """The hover text for the metric's value, taken from the named Plotly
     variable."""
@@ -429,7 +480,7 @@ def _heatmap(
         ygap=2,
     )
     figure.update_layout(
-        title={"text": f"{metric.title} ({metric.unit})"},
+        title={"text": _heading(grid, metric)},
         xaxis={"title": {"text": _BATTERY.title}, "type": "category"},
         yaxis={"title": {"text": _SOLAR.title}, "type": "category"},
         template="plotly_white",
