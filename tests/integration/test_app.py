@@ -22,9 +22,11 @@ from solar_battery_sizing import (
     Season,
     Size,
     SizeResult,
+    annual_load_kwh,
     import_prices,
     read_profiles,
     study_size,
+    with_annual_load_kwh,
 )
 
 APP = Path(solar_battery_sizing.__file__).with_name("app.py")
@@ -223,7 +225,9 @@ def set_inputs(app: AppTest, values: dict[str, float | None]) -> AppTest:
     return app.run()
 
 
+# The supplied profiles' own total, so that they start unscaled.
 STARTING_INPUTS = {
+    "Home use (kWh a year)": annual_load_kwh(read_profiles()),
     "Cheap (£/kWh)": 0.09,
     "Day (£/kWh)": 0.35,
     "Peak (£/kWh)": 0.35,
@@ -266,9 +270,13 @@ def shown_figures(result: SizeResult) -> dict[str, str]:
             Home(export=Export(price_gbp_per_kwh=0.15, limit_kw=1.0)),
         ),
         ({"EV charging (kWh a day)": 20.0}, Home(ev=EvCharging(energy_kwh=20.0))),
+        (
+            {"Home use (kWh a year)": 12_000.0},
+            Home(profiles=with_annual_load_kwh(read_profiles(), 12_000.0)),
+        ),
     ],
 )
-def test_the_tariff_export_and_ev_inputs_reach_the_results(
+def test_the_tariff_export_and_usage_inputs_reach_the_results(
     values: dict[str, float | None], home: Home
 ) -> None:
     size = Size(solar_size_kwp=4, battery_capacity_kwh=13)
@@ -435,6 +443,8 @@ def test_reset_to_defaults_restores_the_tariff_times() -> None:
 @pytest.mark.parametrize(
     ("label", "value", "message"),
     [
+        ("Home use (kWh a year)", -1.0, "home use must be zero or more"),
+        ("Home use (kWh a year)", None, "Type a number for Home use (kWh a year)"),
         ("Day (£/kWh)", -0.1, "import prices must not be negative"),
         ("Export price (£/kWh)", -0.1, "export price and limit must not be negative"),
         ("Export limit (kW)", -1.0, "export price and limit must not be negative"),
@@ -505,6 +515,18 @@ def test_the_power_flows_follow_the_sidebar() -> None:
 
     # The second half hour, from 00:30, is the first at the cheap price.
     assert flows_chart(app)["Import price"][1] == pytest.approx(0.05)
+
+
+def test_the_power_flows_show_the_scaled_home_use() -> None:
+    profiles = read_profiles()
+
+    app = set_inputs(
+        run_app(), {"Home use (kWh a year)": 2 * annual_load_kwh(profiles)}
+    )
+
+    assert flows_chart(app)["Home"] == pytest.approx(
+        [-2 * kw for kw in profiles.load_kw[Season.WINTER]]
+    )
 
 
 def test_solar_that_nothing_takes_is_shown_as_unused() -> None:

@@ -11,9 +11,11 @@ from solar_battery_sizing import (
     Export,
     Period,
     Season,
+    annual_load_kwh,
     import_prices,
     read_profiles,
     solve_year,
+    with_annual_load_kwh,
 )
 
 STEPS = 48
@@ -241,3 +243,41 @@ def test_the_supplied_solar_is_the_2025_seasonal_averages() -> None:
         },
         abs=0.01,
     )
+
+
+def test_load_is_scaled_to_a_yearly_total_keeping_its_shape(tmp_path: Path) -> None:
+    profiles = read_profiles(
+        write_csv(tmp_path / "load.csv", flat(1.0, 2.0, 3.0, 4.0)),
+        write_csv(tmp_path / "solar.csv", flat(0.5, 0.5, 0.5, 0.5)),
+    )
+    # 24 h a day over seasons of 90, 92, 92 and 91 days.
+    total_kwh = 24 * (90 + 184 + 276 + 364)
+    assert annual_load_kwh(profiles) == pytest.approx(total_kwh)
+
+    scaled = with_annual_load_kwh(profiles, 1.5 * total_kwh)
+
+    assert annual_load_kwh(scaled) == pytest.approx(1.5 * total_kwh)
+    for season, load_kw in zip(Season, (1.5, 3.0, 4.5, 6.0), strict=True):
+        assert scaled.load_kw[season] == pytest.approx([load_kw] * STEPS)
+    assert scaled.solar_kw_per_kwp == profiles.solar_kw_per_kwp
+
+
+@pytest.mark.parametrize(
+    ("load_kw", "annual_kwh", "message"),
+    [
+        (1.0, -1.0, "home use must be zero or more"),
+        (1.0, math.inf, "home use must be zero or more"),
+        (1.0, math.nan, "home use must be zero or more"),
+        (0.0, 1000.0, "no home load to scale"),
+    ],
+)
+def test_a_yearly_total_that_cannot_be_reached_is_rejected(
+    tmp_path: Path, load_kw: float, annual_kwh: float, message: str
+) -> None:
+    profiles = read_profiles(
+        write_csv(tmp_path / "load.csv", flat(*[load_kw] * 4)),
+        write_csv(tmp_path / "solar.csv", flat(0.0, 0.0, 0.0, 0.0)),
+    )
+
+    with pytest.raises(ValueError, match=message):
+        with_annual_load_kwh(profiles, annual_kwh)

@@ -13,7 +13,8 @@ This starts a local web app and opens it in a browser. Choose a solar and batter
 size in the sidebar to see its money figures, its year 1 against the same home
 with no solar or battery, a day of its power flows in any season, and its savings
 building up against what it cost. The sidebar also sets the import and export
-prices, the times of the cheap and peak periods, the EV charging (done in the
+prices, the times of the cheap and peak periods, the yearly home use (not counting
+the EV), the EV charging (done in the
 cheap period), and the costs and finance rates. These start at the defaults.
 
 The Size grid page compares every size under those inputs. "Run study" shows the

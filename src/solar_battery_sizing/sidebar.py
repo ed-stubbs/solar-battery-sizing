@@ -6,6 +6,7 @@ from datetime import time
 import streamlit as st
 
 from solar_battery_sizing.model import DEFAULT_CHEAP_PERIOD, EvCharging, Export, Period
+from solar_battery_sizing.profiles import read_profiles
 from solar_battery_sizing.study import (
     DEFAULT_EV,
     CostRates,
@@ -18,7 +19,9 @@ from solar_battery_sizing.year import (
     DEFAULT_PEAK_PERIOD,
     OVERNIGHT_PRICE_GBP_PER_KWH,
     PEAK_PRICE_GBP_PER_KWH,
+    annual_load_kwh,
     import_prices,
+    with_annual_load_kwh,
 )
 
 _EXPORT_LIMIT_KW = 3.68
@@ -27,6 +30,7 @@ _MAX_INPUT = 1_000_000
 _HALF_HOURS = tuple(time(hour, minute) for hour in range(24) for minute in (0, 30))
 _COSTS = CostRates()
 _PROJECTION = Projection()
+_PROFILES = read_profiles()
 # The session key under which the app leaves the inputs for its pages.
 _INPUTS = "inputs"
 # By session key. Rates are typed in percent.
@@ -42,6 +46,7 @@ _DEFAULTS: dict[str, float | time] = {
     "peak_end": DEFAULT_PEAK_PERIOD.end,
     "export_gbp_per_kwh": 0.0,
     "export_limit_kw": _EXPORT_LIMIT_KW,
+    "home_kwh_per_year": annual_load_kwh(_PROFILES),
     "ev_kwh_per_day": DEFAULT_EV.energy_kwh,
     "solar_install_gbp": _COSTS.solar_install_gbp,
     "solar_gbp_per_kwp": _COSTS.solar_gbp_per_kwp,
@@ -153,6 +158,14 @@ def read_inputs() -> Inputs:
         export_limit_kw = boxes.number(
             "Export limit (kW)", "export_limit_kw", step=0.1, number_format="%.2f"
         )
+        st.header("Home use")
+        st.caption("Without EV charging. Every half hour scales in proportion.")
+        home_kwh = boxes.number(
+            "Home use (kWh a year)",
+            "home_kwh_per_year",
+            step=100.0,
+            number_format="%.0f",
+        )
         st.header("EV")
         st.caption("The car charges in the cheap period.")
         ev_kwh = boxes.number(
@@ -181,6 +194,7 @@ def read_inputs() -> Inputs:
             solar_size_kwp=solar_size_kwp, battery_capacity_kwh=battery_capacity_kwh
         ),
         home=Home(
+            profiles=with_annual_load_kwh(_PROFILES, home_kwh),
             import_price_gbp_per_kwh=import_prices(
                 cheap_gbp_per_kwh,
                 day_gbp_per_kwh,

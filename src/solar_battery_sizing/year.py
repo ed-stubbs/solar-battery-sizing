@@ -1,11 +1,13 @@
 """A year of power flows, made of one example day for each season."""
 
+import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import time
 
 from solar_battery_sizing.model import (
     DEFAULT_CHEAP_PERIOD,
+    STEP_HOURS,
     STEPS_PER_DAY,
     Battery,
     DayResult,
@@ -59,6 +61,34 @@ def import_prices(
 DEFAULT_IMPORT_PRICE_GBP_PER_KWH = import_prices(
     OVERNIGHT_PRICE_GBP_PER_KWH, DAY_PRICE_GBP_PER_KWH, PEAK_PRICE_GBP_PER_KWH
 )
+
+
+def annual_load_kwh(profiles: Profiles) -> float:
+    """The home load over a year, which does not count EV charging."""
+    return sum(
+        sum(profiles.load_kw[season]) * STEP_HOURS * DAYS_IN_SEASON[season]
+        for season in Season
+    )
+
+
+def with_annual_load_kwh(profiles: Profiles, load_kwh: float) -> Profiles:
+    """The profiles with home load scaled to `load_kwh` a year.
+
+    Every half hour of every season is scaled in the same proportion.
+    """
+    if not 0 <= load_kwh < math.inf:
+        raise ValueError("home use must be zero or more")
+    current_kwh = annual_load_kwh(profiles)
+    if current_kwh == 0 and load_kwh > 0:
+        raise ValueError("there is no home load to scale")
+    scale = load_kwh / current_kwh if current_kwh else 0.0
+    return replace(
+        profiles,
+        load_kw={
+            season: tuple(kw * scale for kw in load_kw)
+            for season, load_kw in profiles.load_kw.items()
+        },
+    )
 
 
 @dataclass(frozen=True)

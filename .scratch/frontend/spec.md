@@ -12,11 +12,12 @@ In a sidebar shared by both pages, with a "Reset to defaults" button. A change o
 | Tariff prices | Cheap, day and peak import price | £0.09, £0.35, £0.35 per kWh |
 | Tariff times | Start and end of the cheap period and of the peak period | cheap 00:30-05:30, peak 16:00-19:00 |
 | Export | Price and power limit | £0 per kWh, 3.68 kW |
+| Home use | kWh per year, without EV charging | the supplied profile's total, about 7,481 |
 | EV | kWh per day | 6 |
 | Costs and finance | Solar and battery install prices and per-unit rates, price rise, savings degradation, discount rate, horizon | the design study's defaults |
 
 - There are three import rates: cheap, peak, and the day rate the rest of the time. Period times are on the half hour, either period may run past midnight, and overlapping periods are rejected.
-- Load and solar profiles are the supplied CSV files. The app has no upload or scaling.
+- Load and solar profiles are the supplied CSV files. The app has no upload. Home load can be scaled by its yearly total: every half hour of every season changes in the same proportion.
 - Battery power limits, wear cost and EV charger power stay at the model's defaults.
 - The only comparison is with the baseline: there is no pinning or saving of scenarios.
 - Invalid inputs show an error that says what to change, in place of results.
