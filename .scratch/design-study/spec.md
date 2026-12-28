@@ -10,7 +10,7 @@ Costs and rates are editable placeholders, not researched values.
 
 - **Capital cost**: a fixed install cost when the size is above zero, plus a rate per unit. Solar £1,000 + £500 per kW; battery £1,500 + £400 per kWh. Installed prices including VAT, paid in cash.
 - **Horizon**: N years, default and maximum 15. Nothing is replaced within it, and equipment has no residual value at the end.
-- **Projection**: solve one year, then project it. Import and export prices rise 2% a year; savings fall 1% a year with equipment degradation.
+- **Projection**: solve one year, then project it. Import and export prices rise 7% a year; savings fall 1% a year with equipment degradation.
 - **Baseline**: the same home with no solar or battery, its EV still charged in the cheapest overnight slots.
 - **Bill**: import cost minus export income. The battery wear cost steers the optimiser only and is left out of the bill.
 - **Timing**: capital cost is paid at the start and each year's saving arrives at its end. Year 1 is at the solved prices, with no price rise or degradation yet.

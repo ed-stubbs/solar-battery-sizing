@@ -250,7 +250,7 @@ STARTING_INPUTS = {
     "Solar rate (£/kWp)": 500.0,
     "Battery install (£)": 1500.0,
     "Battery rate (£/kWh)": 400.0,
-    "Price rise (% a year)": 2.0,
+    "Price rise (% a year)": 7.0,
     "Savings degradation (% a year)": 1.0,
     "Discount rate (% a year)": 4.0,
 }

@@ -196,7 +196,7 @@ def test_each_years_saving_rises_with_prices_and_falls_with_degradation() -> Non
     assert result.net_savings_gbp == pytest.approx(savings_gbp - 500)
 
 
-def test_the_horizon_defaults_to_15_years_of_2_percent_rises_and_1_percent_fall() -> (
+def test_the_horizon_defaults_to_15_years_of_7_percent_rises_and_1_percent_fall() -> (
     None
 ):
     result = study_size(
@@ -205,7 +205,7 @@ def test_the_horizon_defaults_to_15_years_of_2_percent_rises_and_1_percent_fall(
         cost_rates=costing(500),
     )
 
-    savings_gbp = SELLING_SAVING_GBP * sum((1.02 * 0.99) ** n for n in range(15))
+    savings_gbp = SELLING_SAVING_GBP * sum((1.07 * 0.99) ** n for n in range(15))
     assert result.net_savings_gbp == pytest.approx(savings_gbp - 500)
 
 

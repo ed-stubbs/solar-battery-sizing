@@ -78,7 +78,7 @@ class Projection:
     """
 
     horizon_years: int = MAX_HORIZON_YEARS
-    price_rise_per_year: float = 0.02
+    price_rise_per_year: float = 0.07
     savings_degradation_per_year: float = 0.01
     discount_rate_per_year: float = 0.04
 
