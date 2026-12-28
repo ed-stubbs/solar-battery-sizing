@@ -39,3 +39,14 @@ uv run solar-battery-report small.html --solar-kwp 0 4 8 --battery-kwh 0 5 10
 ```
 
 Costs and rates are placeholders, not researched values.
+
+## Splitting metered use into house and EV
+
+```bash
+uv run python -m solar_battery_sizing.usage
+```
+
+This reads `usage_data/consumption.parquet` (columns `start` and `consumption_kwh`,
+half-hourly) and writes `usage_data/consumption_split.parquet`, adding `house_kwh`
+and `ev_kwh`. The meter cannot tell the two apart, so this is an estimate: see the
+rules in `usage.py`. The `usage_data/` folder is not committed.

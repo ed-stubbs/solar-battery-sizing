@@ -153,7 +153,7 @@ def test_the_baseline_charges_the_ev_overnight_at_the_cheapest_price() -> None:
 
 def test_the_default_home_is_the_spec_one() -> None:
     profiles = read_profiles()
-    year = solve_year(profiles, Battery(0.0), ev=EvCharging(energy_kwh=6.0))
+    year = solve_year(profiles, Battery(0.0), ev=EvCharging(energy_kwh=10.4))
 
     bought_nothing = study_size(Size(solar_size_kwp=0.0, battery_capacity_kwh=0.0))
     with_solar = study_size(Size(solar_size_kwp=10.0, battery_capacity_kwh=0.0))

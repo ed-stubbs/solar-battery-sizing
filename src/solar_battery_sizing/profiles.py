@@ -39,7 +39,10 @@ class Profiles:
 def read_profiles(
     load_csv: Path = DEFAULT_LOAD_CSV, solar_csv: Path = DEFAULT_SOLAR_CSV
 ) -> Profiles:
-    """Read the home load and solar files; by default the made-up ones supplied.
+    """Read the home load and solar files; by default the ones supplied.
+
+    The supplied load is a real home's seasonal average, without EV charging. The
+    supplied solar is made up.
 
     Raises `ValueError`, naming the file, if either is not laid out as above or
     holds anything but numbers of zero or more.

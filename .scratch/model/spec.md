@@ -4,7 +4,7 @@
 
 A UK home, priced in GBP. Numbers below are editable placeholders, not researched values.
 
-- **Home load** and **solar**: made-up profiles in editable CSV files, to be replaced by real data later.
+- **Home load** and **solar**: profiles in editable CSV files. Home load is a real home's average day in each season, in kW, with EV charging estimated and removed; winter has no January data. Solar is made up, to be replaced by real data later.
 - **EV charging**: a fixed kWh per day, met in full. The optimiser chooses when to charge between 23:00 and 07:00, at up to 7 kW.
 - **Battery**: 90% round-trip efficiency; charge and discharge power limits, each 0.5 kW per kWh of capacity unless set; a small wear cost per kWh cycled. It can charge from grid or solar and never exports to the grid.
 - **Grid import**: any price per time step, zero or more; negative prices are rejected. Default is a cheap overnight rate, a day rate and an evening peak.

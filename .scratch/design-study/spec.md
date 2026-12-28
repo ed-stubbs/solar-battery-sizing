@@ -2,7 +2,7 @@
 
 ## Default home
 
-The supplied load and solar profiles, the default tariff, 6 kWh of EV charging a day and no export payment. All editable.
+The supplied load and solar profiles, the default tariff, 10.4 kWh of EV charging a day and no export payment. All editable.
 
 ## Financial modelling
 

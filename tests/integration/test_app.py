@@ -86,8 +86,8 @@ def test_changing_the_size_solves_again() -> None:
 
 
 def test_a_size_that_never_pays_back_says_so() -> None:
-    # Far more than the home can use, with nothing paid for what it sells.
-    app = set_size(run_app(), solar_kwp=10, battery_kwh=20)
+    # Priced far above anything the home could save by it.
+    app = set_inputs(run_app(), {"Solar rate (£/kWp)": 10_000.0})
 
     assert shown(app)["Payback (years)"] == "Never"
     assert "Never pays back within the horizon" in [c.value for c in app.caption]
@@ -229,7 +229,7 @@ STARTING_INPUTS = {
     "Peak (£/kWh)": 0.35,
     "Export price (£/kWh)": 0.0,
     "Export limit (kW)": 3.68,
-    "EV charging (kWh a day)": 6.0,
+    "EV charging (kWh a day)": 10.4,
     "Solar install (£)": 1500.0,
     "Solar rate (£/kWp)": 900.0,
     "Battery install (£)": 1000.0,
@@ -296,7 +296,7 @@ def test_the_install_prices_and_rates_set_the_capital_cost() -> None:
 
 def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
     projection = Projection(
-        horizon_years=10,
+        horizon_years=5,
         price_rise_per_year=0.05,
         savings_degradation_per_year=0.03,
         discount_rate_per_year=0.015,
@@ -308,21 +308,21 @@ def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
     app = set_inputs(
         run_app(),
         {
-            "Horizon (years)": 10,
+            "Horizon (years)": 5,
             "Price rise (% a year)": 5.0,
             "Savings degradation (% a year)": 3.0,
             "Discount rate (% a year)": 1.5,
         },
     )
 
-    # Over 10 years this size does not earn back what it cost.
+    # Over 5 years this size does not earn back what it cost.
     assert shown(app)["Net savings"] == f"-£{-result.net_savings_gbp:,.0f}"
     assert shown(app)["NPV"] == f"-£{-result.npv_gbp:,.0f}"
     assert savings_chart(app)["Cumulative savings"] == pytest.approx(
         list(accumulate(result.yearly_savings_gbp, initial=0))
     )
     assert any(
-        "over 10 years, NPV at a 1.5% discount rate" in caption.value
+        "over 5 years, NPV at a 1.5% discount rate" in caption.value
         for caption in app.caption
     )
 
@@ -377,7 +377,7 @@ def test_moving_the_periods_reaches_the_results_and_the_ev_follows() -> None:
         cheap_period=cheap_period,
         peak_period=Period(time(23), time(1, 30)),
     )
-    ev = EvCharging(energy_kwh=6.0, window=cheap_period)
+    ev = EvCharging(energy_kwh=10.4, window=cheap_period)
     expected = shown_figures(
         study_size(size, home=Home(import_price_gbp_per_kwh=prices, ev=ev))
     )

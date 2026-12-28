@@ -11,7 +11,7 @@ from solar_battery_sizing.year import (
     solve_year,
 )
 
-DEFAULT_EV = EvCharging(energy_kwh=6.0)
+DEFAULT_EV = EvCharging(energy_kwh=10.4)
 DEFAULT_SOLAR_SIZES_KWP = tuple(range(11))
 DEFAULT_BATTERY_CAPACITIES_KWH = tuple(range(21))
 
@@ -20,7 +20,7 @@ DEFAULT_BATTERY_CAPACITIES_KWH = tuple(range(21))
 class Home:
     """The home being sized, apart from its solar and battery.
 
-    By default it has the supplied profiles, the default tariff, 6 kWh of EV
+    By default it has the supplied profiles, the default tariff, 10.4 kWh of EV
     charging a day and no export payment.
     """
 
