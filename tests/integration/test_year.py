@@ -224,3 +224,20 @@ def test_an_empty_csv_file_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"load\.csv.*no column"):
         read_profiles(load_csv=path)
+
+
+def test_the_supplied_solar_is_the_2025_seasonal_averages() -> None:
+    # kWh a day from each kWp, worked out from the hourly data they came from.
+    solar_kw_per_kwp = read_profiles().solar_kw_per_kwp
+
+    daily_kwh = {season: sum(kw) / 2 for season, kw in solar_kw_per_kwp.items()}
+
+    assert daily_kwh == pytest.approx(
+        {
+            Season.WINTER: 0.60,
+            Season.SPRING: 2.95,
+            Season.SUMMER: 3.44,
+            Season.AUTUMN: 1.49,
+        },
+        abs=0.01,
+    )

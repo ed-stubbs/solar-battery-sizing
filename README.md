@@ -40,6 +40,15 @@ uv run solar-battery-report small.html --solar-kwp 0 4 8 --battery-kwh 0 5 10
 
 Costs and rates are placeholders, not researched values.
 
+## Solar data
+
+The supplied solar profile is each season's average day in 2025, for panels facing
+west at a 35° tilt with 10% system losses. It is adapted from
+[Renewables.ninja](https://www.renewables.ninja/) (hourly, averaged by season and
+interpolated to half-hourly), licensed
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), so not for
+commercial use. Reference: <https://doi.org/10.1016/j.energy.2016.08.060>.
+
 ## Splitting metered use into house and EV
 
 ```bash

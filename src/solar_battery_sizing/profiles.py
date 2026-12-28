@@ -42,7 +42,8 @@ def read_profiles(
     """Read the home load and solar files; by default the ones supplied.
 
     The supplied load is a real home's seasonal average, without EV charging. The
-    supplied solar is made up.
+    supplied solar is each season's average day in 2025, from Renewables.ninja, for
+    panels facing west at a 35 degree tilt.
 
     Raises `ValueError`, naming the file, if either is not laid out as above or
     holds anything but numbers of zero or more.
