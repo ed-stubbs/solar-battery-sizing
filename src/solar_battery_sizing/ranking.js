@@ -64,13 +64,8 @@
       );
     });
 
-    // The ranked figure goes beside the sizes, where it is in view on any screen.
-    const [solar, battery, ...metrics] = columns;
-    const ranked = byKey.get(key);
-    const listed = [...new Set([solar, battery, ranked, ...metrics])];
-
     const headers = document.createElement("tr");
-    for (const column of listed) {
+    for (const column of columns) {
       const header = make("th", `${column.title} (${column.unit})`);
       header.scope = "col";
       header.classList.toggle("ranked", column.key === key);
@@ -80,7 +75,7 @@
     table.tBodies[0].replaceChildren(
       ...matching.slice(0, Number(element("count").value)).map((row) => {
         const line = document.createElement("tr");
-        for (const column of listed) {
+        for (const column of columns) {
           const cell = make("td", shown(column, row[column.key]));
           cell.classList.toggle("ranked", column.key === key);
           line.append(cell);

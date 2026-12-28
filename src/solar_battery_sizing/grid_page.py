@@ -1,5 +1,5 @@
-"""The page that compares the full range of sizes: the report's charts, under the
-inputs in the sidebar.
+"""The page that compares the full range of sizes: the report's ranking table and
+charts, under the inputs in the sidebar.
 
 The study takes a while, so it is run on request and its results are kept. `app`
 runs this file from the top on every change.
@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 import streamlit as st
 
 from solar_battery_sizing.charts import grid_charts
+from solar_battery_sizing.ranking_view import show_ranking
 from solar_battery_sizing.sidebar import Inputs, kept_inputs
 from solar_battery_sizing.study import Size, SizeResult, study_grid, study_size
 
@@ -84,4 +85,5 @@ else:
                 "These results are out of date: inputs have changed since the "
                 "study ran. Run the study again to update them."
             )
+        show_ranking(study.grid)
         _show_charts(study, inputs.size)

@@ -638,6 +638,7 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
     # A heatmap and two line charts for each of the eight metrics, as in the report.
     assert len(charts) == 24
     assert [heading.value for heading in app.subheader] == [
+        "Shortlist the sizes",
         "Is it worth it?",
         "What you pay and get back",
         "Other measures of return",
@@ -685,3 +686,37 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
 
     assert not app.warning
     assert len(figures(app)) == 24
+
+
+def test_the_ranking_table_shortlists_the_sizes_of_the_last_study() -> None:
+    app = run_study(open_grid_page(run_app()))
+
+    assert "Shortlist the sizes" in [heading.value for heading in app.subheader]
+    assert len(app.table[0].value) == 10
+    # The full grid but for the size with no solar or battery.
+    assert "340 of 340 sizes meet the limits" in [c.value for c in app.caption]
+
+    (ranked_by,) = [m for m in app.selectbox if m.label == "Ranked by"]
+    ranked_by.select_index(ranked_by.options.index("Capital cost"))
+    app.run()
+    (held_to,) = [b for b in app.number_input if b.label == "Value"]
+    held_to.set_value(5000)
+    app.run()
+    shortlisted = app.table[0].value
+
+    # The choices are kept while the other page is shown.
+    open_one_size_page(app)
+    assert not app.exception
+    open_grid_page(app)
+
+    assert app.table[0].value.equals(shortlisted)
+
+    # A new run of the study is shortlisted the same way, at its own prices.
+    set_inputs(app, {"Solar rate (£/kWp)": 900.0})
+    run_study(app)
+
+    (ranked_by,) = [m for m in app.selectbox if m.label == "Ranked by"]
+    assert ranked_by.value == "capital_cost_gbp"
+    assert not app.table[0].value.equals(shortlisted)
+    (held_to,) = [b for b in app.number_input if b.label == "Value"]
+    assert held_to.value == 5000

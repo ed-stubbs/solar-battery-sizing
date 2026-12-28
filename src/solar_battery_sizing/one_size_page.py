@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from solar_battery_sizing.charts import cumulative_savings_chart, power_flows_chart
-from solar_battery_sizing.metrics import METRICS, Metric
+from solar_battery_sizing.metrics import METRICS, Metric, pounds
 from solar_battery_sizing.profiles import Season
 from solar_battery_sizing.sidebar import kept_inputs
 from solar_battery_sizing.study import (
@@ -23,13 +23,6 @@ from solar_battery_sizing.study import (
 _COLUMNS = 4
 
 
-def _pounds(value_gbp: float, number_format: str = ",.0f") -> str:
-    # "z" writes a value that rounds to nothing without a minus sign.
-    number = format(value_gbp, f"z{number_format}")
-    sign, digits = ("-", number[1:]) if number.startswith("-") else ("", number)
-    return f"{sign}£{digits}"
-
-
 def _label_and_value(metric: Metric, value: float | None) -> tuple[str, str]:
     """The metric as written on the page."""
     # A unit of words goes in the label: after the number, it gets cut off.
@@ -38,7 +31,7 @@ def _label_and_value(metric: Metric, value: float | None) -> tuple[str, str]:
     if value is None:
         return label, metric.missing_label.capitalize()
     if metric.unit == "£":
-        return label, _pounds(value, metric.number_format)
+        return label, pounds(value, metric.number_format)
     number = format(value, f"z{metric.number_format}")
     return label, f"{number}%" if metric.unit == "%" else number
 
@@ -53,14 +46,14 @@ def _show_comparison(result: SizeResult) -> None:
     st.table(
         pd.DataFrame(
             [
-                [_pounds(chosen_gbp), _pounds(baseline_gbp)]
+                [pounds(chosen_gbp), pounds(baseline_gbp)]
                 for chosen_gbp, baseline_gbp in rows.values()
             ],
             index=list(rows),
             columns=["This size", "Baseline"],
         )
     )
-    st.markdown(f"Annual saving: {_pounds(result.annual_saving_gbp)}")
+    st.markdown(f"Annual saving: {pounds(result.annual_saving_gbp)}")
     st.caption("The baseline is the same home with no solar or battery.")
 
 

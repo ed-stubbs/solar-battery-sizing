@@ -35,6 +35,8 @@ Re-solves on every change.
 
 - A "Run study" button, with a progress bar, studies the full range of sizes using the current inputs. It takes about 15 s on an Apple M2.
 - Shows the same heatmaps and line charts as the HTML report.
+- Above the charts, the same ranking table as the HTML report, with the behaviour that the design study spec gives it, so that the two rank and limit alike. Money is written as elsewhere in the app.
+- What the reader ranks by and limits is kept when the other page is shown and when the study is run again.
 - The chosen size is marked on the heatmaps, and each line chart starts by holding the other chosen size fixed. No size is marked as best.
 - Results stay up, marked as out of date, once an input they depend on changes. Changing the chosen size does not make them out of date.
 
@@ -43,7 +45,7 @@ Re-solves on every change.
 - The EV charging window becomes a model input, 00:30-05:30 by default. The app sets it to the cheap period. An EV need that does not fit in the window is rejected.
 - The study also returns the baseline's year 1 figures, and reports progress through the grid.
 - The charts can mark a size and choose which size a line chart holds fixed at the start.
-- The HTML report is unchanged.
+- The HTML report was unchanged by the app. It has since gained the ranking table.
 
 ## Tests
 

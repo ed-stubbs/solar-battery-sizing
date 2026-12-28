@@ -6,6 +6,7 @@ sidebar here, rather than in a page, so that what is set holds on every page.
 
 import streamlit as st
 
+from solar_battery_sizing.ranking_view import keep_ranking_choices
 from solar_battery_sizing.sidebar import keep_inputs, read_inputs
 
 st.set_page_config(page_title="Solar and battery sizing", layout="wide")
@@ -16,6 +17,7 @@ page = st.navigation(
     ]
 )
 st.title("Solar and battery sizing")
+keep_ranking_choices()
 try:
     keep_inputs(read_inputs())
 except ValueError as error:

@@ -23,6 +23,14 @@ class Metric:
     missing_reason: str = ""
 
 
+def pounds(value_gbp: float, number_format: str = ",.0f") -> str:
+    """Money, with the sign of money lost ahead of the pound."""
+    # "z" writes a value that rounds to nothing without a minus sign.
+    number = format(value_gbp, f"z{number_format}")
+    sign, digits = ("-", number[1:]) if number.startswith("-") else ("", number)
+    return f"{sign}£{digits}"
+
+
 def _irr_percent(result: SizeResult) -> float | None:
     return None if result.irr_per_year is None else 100 * result.irr_per_year
 

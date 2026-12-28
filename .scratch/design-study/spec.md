@@ -26,6 +26,6 @@ The HTML file also opens with a ranking table, above the charts, to shortlist si
 
 - The reader ranks the sizes by either size or any metric, and sees the top 5, 10 or 20, starting with the top 10 by NPV. Choosing what to rank by puts the better end first (the smaller, for a size or a cost), and the order can be reversed.
 - The reader adds and removes limits, each holding a size or a metric to at most or at least a value. A blank limit does nothing.
-- The figure ranked by is listed straight after the two sizes.
+- The columns keep one order, whatever the ranking: the two sizes, then the metrics.
 - A size with no value (never pays back, no IRR) ranks last in either order and meets no limit on that metric. Equal sizes rank cheapest first.
 - The size with no solar or battery is left out.

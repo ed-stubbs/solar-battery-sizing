@@ -14,6 +14,18 @@ from solar_battery_sizing.study import CostRates, study_grid
 # (2, 5) £5,500, (4, 0) £3,000 and (4, 5) £6,500, as (solar, battery).
 SMALL_GRID = ["--solar-kwp", "0", "2", "4", "--battery-kwh", "0", "5"]
 NPV_HEADER = "NPV (£)"
+HEADERS = [
+    "Solar size (kWp)",
+    "Battery capacity (kWh)",
+    "Capital cost (£)",
+    "Import cost, year 1 (£)",
+    "Export income, year 1 (£)",
+    "Annual saving, year 1 (£)",
+    "Net savings (£)",
+    "Payback (years)",
+    "NPV (£)",
+    "IRR (%)",
+]
 
 
 @pytest.fixture(scope="module")
@@ -172,12 +184,11 @@ def test_a_size_with_no_value_ranks_last_and_meets_no_limit(
     page.close()
 
 
-def test_the_ranked_figure_is_listed_beside_the_sizes(page: Page) -> None:
+def test_the_columns_keep_their_order_whatever_the_ranking(page: Page) -> None:
     headers = page.get_by_role("columnheader")
 
-    expect(headers.nth(2)).to_have_text(NPV_HEADER)
+    expect(headers).to_have_text(HEADERS)
 
     rank_by(page, "Payback")
 
-    expect(headers.nth(2)).to_have_text("Payback (years)")
-    expect(headers).to_have_count(10)
+    expect(headers).to_have_text(HEADERS)
