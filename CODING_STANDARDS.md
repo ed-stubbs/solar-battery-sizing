@@ -2,7 +2,8 @@
 
 ## Checks
 
-All of these pass before a change is finished:
+All of these pass before a change is finished. The tests of the report's ranking
+table need a browser, installed once with `uv run playwright install chromium`.
 
 ```bash
 uv run ruff format --check

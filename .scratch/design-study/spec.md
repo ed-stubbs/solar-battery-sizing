@@ -21,3 +21,11 @@ Costs and rates are editable placeholders, not researched values.
 Solar 0-10 kW and battery 0-30 kWh, in steps of 1. Show every metric across both sizes (heatmaps), plus line charts that hold one size fixed and vary the other. Present the information and leave the choice of size to the user: no size is marked as best.
 
 Charts are Plotly figures, so the frontend can reuse them, and a script writes them all to one HTML file.
+
+The HTML file also opens with a ranking table, above the charts, to shortlist sizes:
+
+- The reader ranks the sizes by either size or any metric, and sees the top 5, 10 or 20, starting with the top 10 by NPV. Choosing what to rank by puts the better end first (the smaller, for a size or a cost), and the order can be reversed.
+- The reader adds and removes limits, each holding a size or a metric to at most or at least a value. A blank limit does nothing.
+- The figure ranked by is listed straight after the two sizes.
+- A size with no value (never pays back, no IRR) ranks last in either order and meets no limit on that metric. Equal sizes rank cheapest first.
+- The size with no solar or battery is left out.

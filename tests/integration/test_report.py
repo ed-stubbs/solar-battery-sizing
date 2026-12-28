@@ -45,6 +45,7 @@ def test_the_report_states_its_assumptions_then_the_charts_in_order(
     ):
         assert assumption in text
     headings = [
+        "Shortlist the sizes",
         "Is it worth it?",
         "What you pay and get back",
         "Other measures of return",

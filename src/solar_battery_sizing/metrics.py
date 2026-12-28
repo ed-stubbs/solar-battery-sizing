@@ -15,6 +15,7 @@ class Metric:
     unit: str
     number_format: str = ",.0f"
     signed: bool = False
+    lower_is_better: bool = False
     # A total over the horizon, which its charts name.
     over_horizon: bool = False
     # For a size with no value: a short label, and the reason in full.
@@ -29,12 +30,16 @@ def _irr_percent(result: SizeResult) -> float | None:
 # Keyed by the name of the metric in `SizeResult`.
 METRICS = {
     "capital_cost_gbp": Metric(
-        value=lambda result: result.capital_cost_gbp, title="Capital cost", unit="£"
+        value=lambda result: result.capital_cost_gbp,
+        title="Capital cost",
+        unit="£",
+        lower_is_better=True,
     ),
     "import_cost_gbp": Metric(
         value=lambda result: result.import_cost_gbp,
         title="Import cost, year 1",
         unit="£",
+        lower_is_better=True,
     ),
     "export_income_gbp": Metric(
         value=lambda result: result.export_income_gbp,
@@ -58,6 +63,7 @@ METRICS = {
         title="Payback",
         unit="years",
         number_format=".1f",
+        lower_is_better=True,
         missing_label="never",
         missing_reason="never pays back within the horizon",
     ),

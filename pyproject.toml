@@ -19,6 +19,7 @@ solar-battery-report = "solar_battery_sizing.report:main"
 
 [dependency-groups]
 dev = [
+    "playwright>=1.66.1",
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",

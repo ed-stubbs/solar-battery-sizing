@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from solar_battery_sizing.charts import Section, grid_charts
+from solar_battery_sizing.ranking import ranking_table
 from solar_battery_sizing.study import (
     DEFAULT_BATTERY_CAPACITIES_KWH,
     DEFAULT_SOLAR_SIZES_KWP,
@@ -40,11 +41,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         battery_capacities_kwh=args.battery_kwh,
         projection=projection,
     )
-    args.path.write_text(_page(grid_charts(grid), projection), encoding="utf-8")
+    args.path.write_text(
+        _page(ranking_table(grid), grid_charts(grid), projection), encoding="utf-8"
+    )
     print(f"Wrote {args.path}")
 
 
-def _page(sections: Sequence[Section], projection: Projection) -> str:
+def _page(ranking: str, sections: Sequence[Section], projection: Projection) -> str:
     parts: list[str] = []
     include_plotlyjs = True
     for section in sections:
@@ -68,6 +71,13 @@ def _page(sections: Sequence[Section], projection: Projection) -> str:
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 2rem; }}
 .row {{ display: grid; grid-template-columns: repeat(var(--charts), minmax(0, 1fr)); }}
+.ranking label {{ margin-right: 1rem; }}
+.ranking [role="group"] {{ display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }}
+.ranking-unit {{ min-width: 2.5rem; }}
+.ranking-scroll {{ overflow-x: auto; }}
+.ranking table {{ border-collapse: collapse; font-variant-numeric: tabular-nums; }}
+.ranking th, .ranking td {{ padding: 0.3rem 0.75rem; text-align: right; border-bottom: 1px solid #ddd; }}
+.ranking .ranked {{ background: #e6f1fb; }}
 @media (max-width: 60rem) {{ .row {{ grid-template-columns: minmax(0, 1fr); }} }}
 </style>
 </head>
@@ -79,6 +89,10 @@ important first. Costs and rates are placeholders, not researched values.</p>
 prices rising {100 * projection.price_rise_per_year:g}% a year and savings
 falling {100 * projection.savings_degradation_per_year:g}% a year. NPV is
 discounted at {100 * projection.discount_rate_per_year:g}% a year.</p>
+<h2>Shortlist the sizes</h2>
+<p>Rank the sizes by one figure and hold others to limits. The size with no solar
+or battery is left out.</p>
+{ranking}
 <p>Each line chart holds one size fixed: choose it from the menu above the
 chart.</p>
 {body}
