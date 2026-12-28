@@ -9,6 +9,7 @@ from solar_battery_sizing.model import DEFAULT_CHEAP_PERIOD, EvCharging, Export,
 from solar_battery_sizing.profiles import read_profiles
 from solar_battery_sizing.study import (
     DEFAULT_EV,
+    MAX_HORIZON_YEARS,
     CostRates,
     Home,
     Projection,
@@ -186,7 +187,9 @@ def read_inputs() -> Inputs:
         discount_rate_per_year = boxes.percent(
             "Discount rate (% a year)", "discount_percent"
         )
-        horizon_years = boxes.number("Horizon (years)", "horizon_years", step=1)
+        horizon_years = st.slider(
+            "Horizon (years)", 1, MAX_HORIZON_YEARS, key="horizon_years"
+        )
     if boxes.problems:
         raise ValueError(" ".join(boxes.problems))
     return Inputs(
@@ -214,7 +217,7 @@ def read_inputs() -> Inputs:
             battery_gbp_per_kwh=battery_gbp_per_kwh,
         ),
         projection=Projection(
-            horizon_years=int(horizon_years),
+            horizon_years=horizon_years,
             price_rise_per_year=price_rise_per_year,
             savings_degradation_per_year=degradation_per_year,
             discount_rate_per_year=discount_rate_per_year,

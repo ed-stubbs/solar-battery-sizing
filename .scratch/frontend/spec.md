@@ -14,7 +14,7 @@ In a sidebar shared by both pages, with a "Reset to defaults" button. A change o
 | Export | Price and power limit | £0 per kWh, 3.68 kW |
 | Home use | kWh per year, without EV charging | the supplied profile's total, about 7,481 |
 | EV | kWh per day | 6 |
-| Costs and finance | Solar and battery install prices and per-unit rates, price rise, savings degradation, discount rate, horizon | the design study's defaults |
+| Costs and finance | Solar and battery install prices and per-unit rates, price rise, savings degradation, discount rate, horizon (a slider, 1-15 years) | the design study's defaults |
 
 - There are three import rates: cheap, peak, and the day rate the rest of the time. Period times are on the half hour, either period may run past midnight, and overlapping periods are rejected.
 - Load and solar profiles are the supplied CSV files. The app has no upload. Home load can be scaled by its yearly total: every half hour of every season changes in the same proportion.

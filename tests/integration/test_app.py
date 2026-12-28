@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 import pytest
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import Slider
 
 import solar_battery_sizing
 from solar_battery_sizing import (
@@ -43,19 +44,26 @@ def shown(app: AppTest) -> dict[str, str]:
     return {metric.label: metric.value for metric in app.metric}
 
 
+def sliders(app: AppTest) -> dict[str, Slider]:
+    return {slider.label: slider for slider in app.sidebar.slider}
+
+
+def slider_values(app: AppTest) -> dict[str, object]:
+    return {label: slider.value for label, slider in sliders(app).items()}
+
+
 def test_the_app_starts_at_4_kwp_of_solar_and_a_13_kwh_battery() -> None:
     app = run_app()
 
-    solar, battery = app.sidebar.slider
+    solar, battery = sliders(app)["Solar (kWp)"], sliders(app)["Battery (kWh)"]
     assert (solar.min, solar.max, solar.step, solar.value) == (0, 10, 1, 4)
     assert (battery.min, battery.max, battery.step, battery.value) == (0, 30, 1, 13)
     assert shown(app)["Capital cost"] == "£9,700"  # 1000 + 4*500 + 1500 + 13*400
 
 
 def set_size(app: AppTest, *, solar_kwp: int, battery_kwh: int) -> AppTest:
-    solar, battery = app.sidebar.slider
-    solar.set_value(solar_kwp)
-    battery.set_value(battery_kwh)
+    sliders(app)["Solar (kWp)"].set_value(solar_kwp)
+    sliders(app)["Battery (kWh)"].set_value(battery_kwh)
     return app.run()
 
 
@@ -181,7 +189,11 @@ def test_reset_to_defaults_restores_the_starting_sizes_and_results() -> None:
 
     app.sidebar.button[0].click().run()
 
-    assert [slider.value for slider in app.sidebar.slider] == [4, 13]
+    assert slider_values(app) == {
+        "Solar (kWp)": 4,
+        "Battery (kWh)": 13,
+        "Horizon (years)": 15,
+    }
     assert shown(app) == before
 
 
@@ -241,12 +253,17 @@ STARTING_INPUTS = {
     "Price rise (% a year)": 2.0,
     "Savings degradation (% a year)": 1.0,
     "Discount rate (% a year)": 4.0,
-    "Horizon (years)": 15,
 }
 
 
 def test_the_prices_export_ev_and_finance_inputs_start_at_the_defaults() -> None:
     assert number_inputs(run_app()) == pytest.approx(STARTING_INPUTS)
+
+
+def test_the_horizon_is_a_slider_from_1_to_15_years() -> None:
+    horizon = sliders(run_app())["Horizon (years)"]
+
+    assert (horizon.min, horizon.max, horizon.step, horizon.value) == (1, 15, 1, 15)
 
 
 def shown_figures(result: SizeResult) -> dict[str, str]:
@@ -313,10 +330,11 @@ def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
         Size(solar_size_kwp=4, battery_capacity_kwh=13), projection=projection
     )
 
-    app = set_inputs(
-        run_app(),
+    app = run_app()
+    sliders(app)["Horizon (years)"].set_value(5)
+    set_inputs(
+        app,
         {
-            "Horizon (years)": 5,
             "Price rise (% a year)": 5.0,
             "Savings degradation (% a year)": 3.0,
             "Discount rate (% a year)": 1.5,
@@ -338,11 +356,13 @@ def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
 def test_reset_to_defaults_restores_every_input() -> None:
     app = run_app()
     before = shown(app)
-    set_inputs(app, {"Peak (£/kWh)": 0.5, "Horizon (years)": 5})
+    sliders(app)["Horizon (years)"].set_value(5)
+    set_inputs(app, {"Peak (£/kWh)": 0.5})
 
     app.sidebar.button[0].click().run()
 
     assert number_inputs(app) == pytest.approx(STARTING_INPUTS)
+    assert sliders(app)["Horizon (years)"].value == 15
     assert shown(app) == before
 
 
@@ -458,10 +478,7 @@ def test_reset_to_defaults_restores_the_tariff_times() -> None:
         ("Savings degradation (% a year)", -1.0, "degradation must be 0% to 100%"),
         ("Savings degradation (% a year)", 101.0, "degradation must be 0% to 100%"),
         ("Discount rate (% a year)", -100.0, "discount rate must be above -100%"),
-        ("Horizon (years)", 0, "horizon must be 1 to 15 years"),
-        ("Horizon (years)", 16, "horizon must be 1 to 15 years"),
         ("Cheap (£/kWh)", None, "Type a number for Cheap (£/kWh)"),
-        ("Horizon (years)", None, "Type a number for Horizon (years)"),
         ("Cheap (£/kWh)", 1e20, "Cheap (£/kWh) is too large"),
         ("Price rise (% a year)", 1e25, "Price rise (% a year) is too large"),
         ("Solar install (£)", 1e300, "Solar install (£) is too large"),
@@ -561,7 +578,12 @@ def test_the_sidebar_holds_from_one_page_to_the_other() -> None:
 
     open_grid_page(app)
 
-    assert [slider.value for slider in app.sidebar.slider] == [7, 11]
+    assert [
+        sliders(app)[label].value for label in ("Solar (kWp)", "Battery (kWh)")
+    ] == [
+        7,
+        11,
+    ]
     assert tariff_times(app)["Peak to"] == time(21)
     # The grid page has no results until the study is run.
     assert not app.metric
@@ -570,7 +592,12 @@ def test_the_sidebar_holds_from_one_page_to_the_other() -> None:
     set_inputs(app, {"Cheap (£/kWh)": 0.05})
     open_one_size_page(app)
 
-    assert [slider.value for slider in app.sidebar.slider] == [7, 11]
+    assert [
+        sliders(app)[label].value for label in ("Solar (kWp)", "Battery (kWh)")
+    ] == [
+        7,
+        11,
+    ]
     assert number_inputs(app)["Cheap (£/kWh)"] == pytest.approx(0.05)
     assert shown(app)["Capital cost"] == "£10,400"  # 1000 + 7*500 + 1500 + 11*400
 
