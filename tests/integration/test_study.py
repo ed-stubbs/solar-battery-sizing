@@ -25,9 +25,9 @@ from solar_battery_sizing import (
     ("solar_size_kwp", "battery_capacity_kwh", "capital_cost_gbp"),
     [
         (0.0, 0.0, 0.0),
-        (4.0, 0.0, 1500 + 4 * 900),
-        (0.0, 5.0, 1000 + 5 * 400),
-        (4.0, 5.0, 1500 + 4 * 900 + 1000 + 5 * 400),
+        (4.0, 0.0, 1000 + 4 * 500),
+        (0.0, 5.0, 1500 + 5 * 400),
+        (4.0, 5.0, 1000 + 4 * 500 + 1500 + 5 * 400),
     ],
 )
 def test_capital_cost_is_an_install_cost_plus_a_rate_for_each_part_bought(
@@ -400,11 +400,11 @@ def test_solar_runs_from_0_to_10_kwp_in_steps_of_1_by_default() -> None:
     ]
 
 
-def test_battery_runs_from_0_to_20_kwh_in_steps_of_1_by_default() -> None:
+def test_battery_runs_from_0_to_30_kwh_in_steps_of_1_by_default() -> None:
     grid = study_grid(solar_sizes_kwp=[0.0], home=SELLING_HOME)
 
     assert sorted(grid) == [
-        Size(solar_size_kwp=0.0, battery_capacity_kwh=battery) for battery in range(21)
+        Size(solar_size_kwp=0.0, battery_capacity_kwh=battery) for battery in range(31)
     ]
 
 

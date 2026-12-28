@@ -32,7 +32,7 @@ _INPUTS = "inputs"
 # By session key. Rates are typed in percent.
 _DEFAULTS: dict[str, float | time] = {
     "solar_kwp": 4,
-    "battery_kwh": 5,
+    "battery_kwh": 13,
     "cheap_gbp_per_kwh": OVERNIGHT_PRICE_GBP_PER_KWH,
     "day_gbp_per_kwh": DAY_PRICE_GBP_PER_KWH,
     "peak_gbp_per_kwh": PEAK_PRICE_GBP_PER_KWH,
@@ -139,7 +139,7 @@ def read_inputs() -> Inputs:
         st.button("Reset to defaults", on_click=_reset)
         st.header("Sizes")
         solar_size_kwp = st.slider("Solar (kWp)", 0, 10, key="solar_kwp")
-        battery_capacity_kwh = st.slider("Battery (kWh)", 0, 20, key="battery_kwh")
+        battery_capacity_kwh = st.slider("Battery (kWh)", 0, 30, key="battery_kwh")
         st.header("Import prices")
         cheap_gbp_per_kwh = boxes.price("Cheap (£/kWh)", "cheap_gbp_per_kwh")
         day_gbp_per_kwh = boxes.price("Day (£/kWh)", "day_gbp_per_kwh")

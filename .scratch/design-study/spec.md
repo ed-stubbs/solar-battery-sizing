@@ -8,7 +8,7 @@ The supplied load and solar profiles, the default tariff, 10.4 kWh of EV chargin
 
 Costs and rates are editable placeholders, not researched values.
 
-- **Capital cost**: a fixed install cost when the size is above zero, plus a rate per unit. Solar £1,500 + £900 per kW; battery £1,000 + £400 per kWh. Installed prices including VAT, paid in cash.
+- **Capital cost**: a fixed install cost when the size is above zero, plus a rate per unit. Solar £1,000 + £500 per kW; battery £1,500 + £400 per kWh. Installed prices including VAT, paid in cash.
 - **Horizon**: N years, default and maximum 15. Nothing is replaced within it, and equipment has no residual value at the end.
 - **Projection**: solve one year, then project it. Import and export prices rise 2% a year; savings fall 1% a year with equipment degradation.
 - **Baseline**: the same home with no solar or battery, its EV still charged in the cheapest overnight slots.
@@ -18,6 +18,6 @@ Costs and rates are editable placeholders, not researched values.
 
 ## Design study views
 
-Solar 0-10 kW and battery 0-20 kWh, in steps of 1. Show every metric across both sizes (heatmaps), plus line charts that hold one size fixed and vary the other. Present the information and leave the choice of size to the user: no size is marked as best.
+Solar 0-10 kW and battery 0-30 kWh, in steps of 1. Show every metric across both sizes (heatmaps), plus line charts that hold one size fixed and vary the other. Present the information and leave the choice of size to the user: no size is marked as best.
 
 Charts are Plotly figures, so the frontend can reuse them, and a script writes them all to one HTML file.

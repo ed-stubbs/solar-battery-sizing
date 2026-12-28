@@ -41,13 +41,13 @@ def shown(app: AppTest) -> dict[str, str]:
     return {metric.label: metric.value for metric in app.metric}
 
 
-def test_the_app_starts_at_4_kwp_of_solar_and_a_5_kwh_battery() -> None:
+def test_the_app_starts_at_4_kwp_of_solar_and_a_13_kwh_battery() -> None:
     app = run_app()
 
     solar, battery = app.sidebar.slider
     assert (solar.min, solar.max, solar.step, solar.value) == (0, 10, 1, 4)
-    assert (battery.min, battery.max, battery.step, battery.value) == (0, 20, 1, 5)
-    assert shown(app)["Capital cost"] == "£8,100"  # 1500 + 4*900 + 1000 + 5*400
+    assert (battery.min, battery.max, battery.step, battery.value) == (0, 30, 1, 13)
+    assert shown(app)["Capital cost"] == "£9,700"  # 1000 + 4*500 + 1500 + 13*400
 
 
 def set_size(app: AppTest, *, solar_kwp: int, battery_kwh: int) -> AppTest:
@@ -59,12 +59,12 @@ def set_size(app: AppTest, *, solar_kwp: int, battery_kwh: int) -> AppTest:
 
 def test_every_metric_in_the_design_study_is_shown_for_the_size() -> None:
     # The study's own tests check the figures; this checks each reaches the page.
-    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=5))
+    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=13))
     assert result.payback_years is not None
     assert result.irr_per_year is not None
 
     assert shown(run_app()) == {
-        "Capital cost": "£8,100",
+        "Capital cost": "£9,700",
         "Import cost, year 1": f"£{result.import_cost_gbp:,.0f}",
         "Export income, year 1": "£0",
         "Annual saving, year 1": f"£{result.annual_saving_gbp:,.0f}",
@@ -81,7 +81,7 @@ def test_changing_the_size_solves_again() -> None:
 
     after = shown(set_size(app, solar_kwp=2, battery_kwh=0))
 
-    assert after["Capital cost"] == "£3,300"
+    assert after["Capital cost"] == "£2,000"
     assert after["Annual saving, year 1"] != before["Annual saving, year 1"]
 
 
@@ -111,7 +111,7 @@ def comparison(app: AppTest) -> dict[str, dict[str, str]]:
 
 
 def test_year_1_figures_sit_next_to_the_baselines_with_the_saving() -> None:
-    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=5))
+    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=13))
 
     app = run_app()
 
@@ -162,11 +162,11 @@ def flows_chart(app: AppTest) -> dict[str, list[float]]:
 
 
 def test_cumulative_savings_are_charted_against_the_capital_cost() -> None:
-    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=5))
+    result = study_size(Size(solar_size_kwp=4, battery_capacity_kwh=13))
 
     lines = savings_chart(run_app())
 
-    assert lines["Capital cost"] == [8100] * 16
+    assert lines["Capital cost"] == [9700] * 16
     assert lines["Cumulative savings"] == pytest.approx(
         list(accumulate(result.yearly_savings_gbp, initial=0))
     )
@@ -179,7 +179,7 @@ def test_reset_to_defaults_restores_the_starting_sizes_and_results() -> None:
 
     app.sidebar.button[0].click().run()
 
-    assert [slider.value for slider in app.sidebar.slider] == [4, 5]
+    assert [slider.value for slider in app.sidebar.slider] == [4, 13]
     assert shown(app) == before
 
 
@@ -225,14 +225,14 @@ def set_inputs(app: AppTest, values: dict[str, float | None]) -> AppTest:
 
 STARTING_INPUTS = {
     "Cheap (£/kWh)": 0.09,
-    "Day (£/kWh)": 0.25,
+    "Day (£/kWh)": 0.35,
     "Peak (£/kWh)": 0.35,
     "Export price (£/kWh)": 0.0,
     "Export limit (kW)": 3.68,
     "EV charging (kWh a day)": 10.4,
-    "Solar install (£)": 1500.0,
-    "Solar rate (£/kWp)": 900.0,
-    "Battery install (£)": 1000.0,
+    "Solar install (£)": 1000.0,
+    "Solar rate (£/kWp)": 500.0,
+    "Battery install (£)": 1500.0,
     "Battery rate (£/kWh)": 400.0,
     "Price rise (% a year)": 2.0,
     "Savings degradation (% a year)": 1.0,
@@ -271,7 +271,7 @@ def shown_figures(result: SizeResult) -> dict[str, str]:
 def test_the_tariff_export_and_ev_inputs_reach_the_results(
     values: dict[str, float | None], home: Home
 ) -> None:
-    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=13)
     expected = shown_figures(study_size(size, home=home))
     assert expected != shown_figures(study_size(size))
 
@@ -291,7 +291,7 @@ def test_the_install_prices_and_rates_set_the_capital_cost() -> None:
         },
     )
 
-    assert shown(app)["Capital cost"] == "£3,700"  # 1000 + 4*500 + 200 + 5*100
+    assert shown(app)["Capital cost"] == "£4,500"  # 1000 + 4*500 + 200 + 13*100
 
 
 def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
@@ -302,7 +302,7 @@ def test_the_finance_inputs_set_how_the_saving_is_projected() -> None:
         discount_rate_per_year=0.015,
     )
     result = study_size(
-        Size(solar_size_kwp=4, battery_capacity_kwh=5), projection=projection
+        Size(solar_size_kwp=4, battery_capacity_kwh=13), projection=projection
     )
 
     app = set_inputs(
@@ -351,8 +351,8 @@ def set_times(app: AppTest, times: dict[str, time]) -> AppTest:
 
 
 STARTING_TIMES = {
-    "Cheap from": time(23),
-    "Cheap to": time(7),
+    "Cheap from": time(0, 30),
+    "Cheap to": time(5, 30),
     "Peak from": time(16),
     "Peak to": time(19),
 }
@@ -368,11 +368,11 @@ def test_the_tariff_times_start_at_the_defaults_and_step_by_half_hours() -> None
 
 
 def test_moving_the_periods_reaches_the_results_and_the_ev_follows() -> None:
-    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=13)
     cheap_period = Period(time(11), time(15))
     prices = import_prices(
         0.09,
-        0.25,
+        0.35,
         0.35,
         cheap_period=cheap_period,
         peak_period=Period(time(23), time(1, 30)),
@@ -407,7 +407,7 @@ def assert_no_results(app: AppTest) -> None:
 
 
 def test_overlapping_periods_show_an_error_in_place_of_results() -> None:
-    app = set_times(run_app(), {"Peak from": time(6), "Peak to": time(8)})
+    app = set_times(run_app(), {"Peak from": time(4), "Peak to": time(6)})
 
     assert_no_results(app)
     assert "cheap and peak periods must not overlap" in app.error[0].value
@@ -439,7 +439,7 @@ def test_reset_to_defaults_restores_the_tariff_times() -> None:
         ("Export price (£/kWh)", -0.1, "export price and limit must not be negative"),
         ("Export limit (kW)", -1.0, "export price and limit must not be negative"),
         ("EV charging (kWh a day)", -1.0, "EV energy"),
-        ("EV charging (kWh a day)", 60.0, "at most 56 kWh"),
+        ("EV charging (kWh a day)", 60.0, "at most 35 kWh"),
         ("Solar install (£)", -1.0, "solar install price must not be negative"),
         ("Solar rate (£/kWp)", -1.0, "solar rate must not be negative"),
         ("Battery install (£)", -1.0, "battery install price must not be negative"),
@@ -473,7 +473,7 @@ def test_an_invalid_value_shows_what_to_change_in_place_of_results(
 
 
 def test_a_season_picker_chooses_the_day_of_power_flows() -> None:
-    size = Size(solar_size_kwp=4, battery_capacity_kwh=5)
+    size = Size(solar_size_kwp=4, battery_capacity_kwh=13)
     days = study_size(size).year.days
 
     app = run_app()
@@ -503,11 +503,13 @@ def test_the_power_flows_follow_the_sidebar() -> None:
 
     set_inputs(app, {"Cheap (£/kWh)": 0.05})
 
-    assert flows_chart(app)["Import price"][0] == pytest.approx(0.05)
+    # The second half hour, from 00:30, is the first at the cheap price.
+    assert flows_chart(app)["Import price"][1] == pytest.approx(0.05)
 
 
 def test_solar_that_nothing_takes_is_shown_as_unused() -> None:
-    app = run_app()
+    # The starting battery is big enough to take it all, so fit a smaller one.
+    app = set_size(run_app(), solar_kwp=4, battery_kwh=5)
     app.radio[0].set_value(Season.SUMMER).run()
 
     flows = flows_chart(app)
@@ -548,7 +550,7 @@ def test_the_sidebar_holds_from_one_page_to_the_other() -> None:
 
     assert [slider.value for slider in app.sidebar.slider] == [7, 11]
     assert number_inputs(app)["Cheap (£/kWh)"] == pytest.approx(0.05)
-    assert shown(app)["Capital cost"] == "£13,200"  # 1500 + 7*900 + 1000 + 11*400
+    assert shown(app)["Capital cost"] == "£10,400"  # 1000 + 7*500 + 1500 + 11*400
 
 
 def run_study(app: AppTest) -> AppTest:
@@ -577,7 +579,7 @@ def held_size(figure: dict) -> str:
 
 
 def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
-    app = set_inputs(open_grid_page(run_app()), {"Solar rate (£/kWp)": 500.0})
+    app = set_inputs(open_grid_page(run_app()), {"Solar rate (£/kWp)": 900.0})
 
     run_study(app)
 
@@ -588,10 +590,10 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
     assert len(charts) == 24
     capital = charts["Capital cost (£)"]["data"][0]
     assert capital["y"] == list(range(11))
-    assert capital["x"] == list(range(21))
-    assert capital["z"][10][20] == 1500 + 10 * 500 + 1000 + 20 * 400
-    assert marked_cell(charts["Capital cost (£)"]) == (5, 4)
-    assert held_size(charts["NPV (£) against solar size"]) == "Battery 5 kWh"
+    assert capital["x"] == list(range(31))
+    assert capital["z"][10][30] == 1000 + 10 * 900 + 1500 + 30 * 400
+    assert marked_cell(charts["Capital cost (£)"]) == (13, 4)
+    assert held_size(charts["NPV (£) against solar size"]) == "Battery 13 kWh"
     assert held_size(charts["NPV (£) against battery capacity"]) == "Solar 4 kWp"
 
     # Choosing another size leaves the results current, and moves the mark.
@@ -604,7 +606,7 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
     assert held_size(charts["NPV (£) against battery capacity"]) == "Solar 2 kWp"
 
     # Changing an input leaves them up, marked as out of date.
-    set_inputs(app, {"Solar rate (£/kWp)": 900.0})
+    set_inputs(app, {"Solar rate (£/kWp)": 500.0})
 
     assert "out of date" in app.warning[0].value
     assert figures(app)["Capital cost (£)"]["data"][0] == capital
@@ -623,7 +625,7 @@ def test_run_study_charts_the_full_grid_under_the_current_inputs() -> None:
     assert "import prices must not be negative" in app.error[0].value
 
     # Back at the inputs they were studied with, they are current again.
-    set_inputs(app, {"Day (£/kWh)": 0.25, "Solar rate (£/kWp)": 500.0})
+    set_inputs(app, {"Day (£/kWh)": 0.35, "Solar rate (£/kWp)": 900.0})
 
     assert not app.warning
     assert len(figures(app)) == 24

@@ -16,8 +16,8 @@ from solar_battery_sizing import (
 
 STEPS = 48
 CHEAP = range(12)
-# The half hours from 23:00 to 07:00; step 0 starts at midnight.
-EV_WINDOW = [*range(14), 46, 47]
+# The half hours from 00:30 to 05:30; step 0 starts at midnight.
+EV_WINDOW = range(1, 11)
 TOLERANCE = 1e-6
 
 
@@ -423,7 +423,7 @@ def test_ev_charging_goes_to_the_cheapest_steps_in_the_window() -> None:
     # 8 kWh at 7 kW: a full half hour (3.5 kWh) at 5p and at 6p, then 1 kWh at 10p.
     price_gbp_per_kwh = [0.10] * STEPS
     price_gbp_per_kwh[4] = 0.05
-    price_gbp_per_kwh[46] = 0.06
+    price_gbp_per_kwh[8] = 0.06
 
     result = solve_day(
         [0.0] * STEPS,
@@ -433,17 +433,17 @@ def test_ev_charging_goes_to_the_cheapest_steps_in_the_window() -> None:
     )
 
     assert result.ev_charge_kw[4] == pytest.approx(7.0)
-    assert result.ev_charge_kw[46] == pytest.approx(7.0)
+    assert result.ev_charge_kw[8] == pytest.approx(7.0)
     assert result.import_cost_gbp == pytest.approx(3.5 * 0.05 + 3.5 * 0.06 + 0.10)
 
 
-def test_the_whole_window_from_23_00_to_07_00_can_be_used() -> None:
-    # 7 kW for 8 hours is 56 kWh, which takes every step of the window.
+def test_the_whole_window_from_00_30_to_05_30_can_be_used() -> None:
+    # 7 kW for 5 hours is 35 kWh, which takes every step of the window.
     result = solve_day(
         [0.0] * STEPS,
         [0.30] * STEPS,
         Battery(capacity_kwh=0.0),
-        ev=EvCharging(energy_kwh=56.0),
+        ev=EvCharging(energy_kwh=35.0),
     )
 
     assert result.ev_charge_kw == pytest.approx(
@@ -458,10 +458,10 @@ def test_ev_charging_is_not_capped_where_export_pays_more_than_import() -> None:
         [0.09] * STEPS,
         Battery(capacity_kwh=0.0),
         export=Export(price_gbp_per_kwh=0.15, limit_kw=10.0),
-        ev=EvCharging(energy_kwh=56.0),
+        ev=EvCharging(energy_kwh=35.0),
     )
 
-    assert result.import_cost_gbp == pytest.approx((24.0 + 56.0) * 0.09)
+    assert result.import_cost_gbp == pytest.approx((24.0 + 35.0) * 0.09)
 
 
 @pytest.mark.parametrize(
@@ -500,7 +500,7 @@ def test_a_period_off_the_half_hour_is_rejected(off_the_half_hour: time) -> None
         Period(off_the_half_hour, time(9))
 
 
-@pytest.mark.parametrize(("energy_kwh", "charge_kw"), [(56.1, 7.0), (24.1, 3.0)])
+@pytest.mark.parametrize(("energy_kwh", "charge_kw"), [(35.1, 7.0), (15.1, 3.0)])
 def test_more_ev_energy_than_the_window_can_deliver_is_rejected(
     energy_kwh: float, charge_kw: float
 ) -> None:
@@ -519,7 +519,7 @@ def test_negative_ev_charging_is_rejected(energy_kwh: float, charge_kw: float) -
 
 
 def test_ev_charging_is_spread_evenly_over_equally_priced_steps() -> None:
-    # 8 kWh over the 8 hour window is 1 kW throughout.
+    # 8 kWh over the 5 hour window is 1.6 kW throughout.
     result = solve_day(
         [0.0] * STEPS,
         [0.30] * STEPS,
@@ -528,7 +528,7 @@ def test_ev_charging_is_spread_evenly_over_equally_priced_steps() -> None:
     )
 
     assert result.ev_charge_kw == pytest.approx(
-        [1.0 if step in EV_WINDOW else 0.0 for step in range(STEPS)], abs=TOLERANCE
+        [1.6 if step in EV_WINDOW else 0.0 for step in range(STEPS)], abs=TOLERANCE
     )
 
 
@@ -546,7 +546,7 @@ def test_battery_charging_is_spread_evenly_over_the_cheap_period() -> None:
 
 def test_charging_stays_spread_out_when_one_step_has_to_run_at_full_power() -> None:
     # One 5p half hour takes 3.5 kWh at 7 kW. The other 4.5 kWh is spread over the
-    # 15 other steps of the window, at 0.6 kW each.
+    # 9 other steps of the window, at 1 kW each.
     price_gbp_per_kwh = [0.10] * STEPS
     price_gbp_per_kwh[4] = 0.05
 
@@ -560,7 +560,7 @@ def test_charging_stays_spread_out_when_one_step_has_to_run_at_full_power() -> N
     assert result.ev_charge_kw[4] == pytest.approx(7.0)
     for step in EV_WINDOW:
         if step != 4:
-            assert result.ev_charge_kw[step] == pytest.approx(0.6, abs=0.15)
+            assert result.ev_charge_kw[step] == pytest.approx(1.0, abs=0.15)
 
 
 def test_an_earlier_solve_does_not_change_a_later_one() -> None:

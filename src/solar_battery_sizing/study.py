@@ -13,7 +13,7 @@ from solar_battery_sizing.year import (
 
 DEFAULT_EV = EvCharging(energy_kwh=10.4)
 DEFAULT_SOLAR_SIZES_KWP = tuple(range(11))
-DEFAULT_BATTERY_CAPACITIES_KWH = tuple(range(21))
+DEFAULT_BATTERY_CAPACITIES_KWH = tuple(range(31))
 
 
 @dataclass(frozen=True)
@@ -46,9 +46,9 @@ class CostRates:
     placeholders, not researched values.
     """
 
-    solar_install_gbp: float = 1500.0
-    solar_gbp_per_kwp: float = 900.0
-    battery_install_gbp: float = 1000.0
+    solar_install_gbp: float = 1000.0
+    solar_gbp_per_kwp: float = 500.0
+    battery_install_gbp: float = 1500.0
     battery_gbp_per_kwh: float = 400.0
 
     def __post_init__(self) -> None:

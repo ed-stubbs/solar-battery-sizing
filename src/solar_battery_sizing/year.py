@@ -26,7 +26,7 @@ DAYS_IN_SEASON = {
 
 # Placeholders, not researched values.
 OVERNIGHT_PRICE_GBP_PER_KWH = 0.09  # the cheap period
-DAY_PRICE_GBP_PER_KWH = 0.25
+DAY_PRICE_GBP_PER_KWH = 0.35
 PEAK_PRICE_GBP_PER_KWH = 0.35  # the peak period
 DEFAULT_PEAK_PERIOD = Period(time(16), time(19))
 

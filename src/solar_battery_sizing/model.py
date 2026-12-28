@@ -57,7 +57,7 @@ class Period:
 
 
 # The default cheap import period, and so when the EV charges by default.
-DEFAULT_CHEAP_PERIOD = Period(time(23), time(7))
+DEFAULT_CHEAP_PERIOD = Period(time(0, 30), time(5, 30))
 
 
 @dataclass(frozen=True)

@@ -8,9 +8,9 @@ In a sidebar shared by both pages, with a "Reset to defaults" button. A change o
 
 | Group | Inputs | Starts at |
 |---|---|---|
-| Sizes | Solar 0-10 kW and battery 0-20 kWh, in steps of 1 | 4 kW, 5 kWh |
-| Tariff prices | Cheap, day and peak import price | £0.09, £0.25, £0.35 per kWh |
-| Tariff times | Start and end of the cheap period and of the peak period | cheap 23:00-07:00, peak 16:00-19:00 |
+| Sizes | Solar 0-10 kW and battery 0-30 kWh, in steps of 1 | 4 kW, 13 kWh |
+| Tariff prices | Cheap, day and peak import price | £0.09, £0.35, £0.35 per kWh |
+| Tariff times | Start and end of the cheap period and of the peak period | cheap 00:30-05:30, peak 16:00-19:00 |
 | Export | Price and power limit | £0 per kWh, 3.68 kW |
 | EV | kWh per day | 6 |
 | Costs and finance | Solar and battery install prices and per-unit rates, price rise, savings degradation, discount rate, horizon | the design study's defaults |
@@ -32,14 +32,14 @@ Re-solves on every change.
 
 ## Size grid page
 
-- A "Run study" button, with a progress bar, studies the full range of sizes using the current inputs. It takes about 45 s on an Apple M2.
+- A "Run study" button, with a progress bar, studies the full range of sizes using the current inputs. It takes about 15 s on an Apple M2.
 - Shows the same heatmaps and line charts as the HTML report.
 - The chosen size is marked on the heatmaps, and each line chart starts by holding the other chosen size fixed. No size is marked as best.
 - Results stay up, marked as out of date, once an input they depend on changes. Changing the chosen size does not make them out of date.
 
 ## Changes to the model and study
 
-- The EV charging window becomes a model input, 23:00-07:00 by default. The app sets it to the cheap period. An EV need that does not fit in the window is rejected.
+- The EV charging window becomes a model input, 00:30-05:30 by default. The app sets it to the cheap period. An EV need that does not fit in the window is rejected.
 - The study also returns the baseline's year 1 figures, and reports progress through the grid.
 - The charts can mark a size and choose which size a line chart holds fixed at the start.
 - The HTML report is unchanged.

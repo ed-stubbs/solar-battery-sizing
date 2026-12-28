@@ -38,8 +38,8 @@ def flat(*winter_to_autumn: float) -> list[list[float]]:
 def test_year_weights_each_season_day_by_the_days_in_the_season(
     tmp_path: Path,
 ) -> None:
-    # On the default tariff 1 kW all day costs 8 h at 9p, 13 h at 25p and 3 h at
-    # 35p: GBP 5.02. The seasons have 90, 92, 92 and 91 days.
+    # On the default tariff 1 kW all day costs 5 h at 9p and 19 h at 35p:
+    # GBP 7.10. The seasons have 90, 92, 92 and 91 days.
     profiles = read_profiles(
         write_csv(tmp_path / "load.csv", flat(1.0, 2.0, 3.0, 4.0)),
         write_csv(tmp_path / "solar.csv", flat(0.0, 0.0, 0.0, 0.0)),
@@ -47,8 +47,8 @@ def test_year_weights_each_season_day_by_the_days_in_the_season(
 
     result = solve_year(profiles, NO_BATTERY)
 
-    assert result.import_cost_gbp == pytest.approx(5.02 * (90 + 184 + 276 + 364))
-    assert result.days[Season.SUMMER].import_cost_gbp == pytest.approx(5.02 * 3)
+    assert result.import_cost_gbp == pytest.approx(7.10 * (90 + 184 + 276 + 364))
+    assert result.days[Season.SUMMER].import_cost_gbp == pytest.approx(7.10 * 3)
 
 
 def test_changing_a_csv_file_changes_the_results(tmp_path: Path) -> None:
@@ -109,21 +109,21 @@ def test_each_season_day_ends_at_the_charge_level_it_started_with() -> None:
         )
 
 
-def test_default_tariff_has_a_cheap_night_a_day_rate_and_an_evening_peak(
+def test_default_tariff_has_a_cheap_night_and_the_day_rate_otherwise(
     tmp_path: Path,
 ) -> None:
     # 1 kW in one half hour of each season's day, so the year's cost is
     # 365 x 0.5 x the price then.
     solar_csv = write_csv(tmp_path / "solar.csv", flat(0.0, 0.0, 0.0, 0.0))
     prices = {
-        "22:30": 0.25,
-        "23:00": 0.09,
-        "06:30": 0.09,
-        "07:00": 0.25,
-        "15:30": 0.25,
+        "00:00": 0.35,
+        "00:30": 0.09,
+        "05:00": 0.09,
+        "05:30": 0.35,
+        "15:30": 0.35,
         "16:00": 0.35,
         "18:30": 0.35,
-        "19:00": 0.25,
+        "19:00": 0.35,
     }
     for start, price_gbp_per_kwh in prices.items():
         load_kw = [1.0 if each == start else 0.0 for each in TIMES]
@@ -177,7 +177,7 @@ def test_a_period_that_ends_when_it_starts_never_applies() -> None:
 
 @pytest.mark.parametrize(
     "peak_period",
-    [Period(time(6, 30), time(8)), Period(time(22), time(23, 30))],
+    [Period(time(5), time(8)), Period(time(0), time(1))],
 )
 def test_overlapping_periods_are_rejected(peak_period: Period) -> None:
     with pytest.raises(ValueError, match="must not overlap"):
