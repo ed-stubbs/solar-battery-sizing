@@ -629,3 +629,26 @@ def test_a_new_export_price_takes_effect_after_an_earlier_solve() -> None:
 
     assert export_income_gbp(0.05) == pytest.approx(4.8 * 0.05)
     assert export_income_gbp(0.15) == pytest.approx(4.8 * 0.15)
+
+
+@pytest.mark.parametrize(
+    "battery",
+    [
+        Battery(capacity_kwh=-1.0),
+        Battery(capacity_kwh=1.0, charge_kw=-1.0),
+        Battery(capacity_kwh=1.0, discharge_kw=-1.0),
+    ],
+)
+def test_a_negative_battery_size_or_power_is_rejected(battery: Battery) -> None:
+    with pytest.raises(ValueError, match="negative"):
+        solve_day([0.2] * STEPS, [0.30] * STEPS, battery)
+
+
+def test_a_value_that_is_not_a_number_is_rejected_and_later_days_still_solve() -> None:
+    load_kw = [math.nan] + [0.25] * (STEPS - 1)
+
+    with pytest.raises(ValueError, match="NaN"):
+        solve_day(load_kw, [0.30] * STEPS, Battery(capacity_kwh=0.0))
+
+    result = solve_day([0.25] * STEPS, [0.30] * STEPS, Battery(capacity_kwh=0.0))
+    assert result.import_cost_gbp == pytest.approx(6.0 * 0.30)

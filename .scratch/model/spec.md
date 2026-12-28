@@ -18,4 +18,4 @@ Battery size and solar size are the design variables of the study.
 - Where schedules cost the same, EV and battery charging are spread as evenly as possible.
 - One example day per season, weighted by the days in that season. Each day is solved on its own, with the battery ending at the charge level it started with.
 - The whole day's load and solar are known in advance, so savings are a best case.
-- Built with `linopy`, solved with HiGHS (`highspy`).
+- Built and solved with HiGHS (`highspy`).

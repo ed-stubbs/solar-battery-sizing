@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 from dataclasses import asdict, replace
 
+import highspy
 import pytest
-from linopy.solvers import Highs
 
 from solar_battery_sizing import (
     Battery,
@@ -374,14 +374,14 @@ def test_the_baseline_is_solved_once_for_the_whole_grid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Count the solver's runs: each year solved is one day for each season.
-    solve = Highs.solve
-    days_solved: list[Highs] = []
+    run = highspy.Highs.run
+    days_solved: list[highspy.Highs] = []
 
-    def counting_solve(highs: Highs, assign: bool) -> object:
+    def counting_run(highs: highspy.Highs) -> highspy.HighsStatus:
         days_solved.append(highs)
-        return solve(highs, assign=assign)
+        return run(highs)
 
-    monkeypatch.setattr(Highs, "solve", counting_solve)
+    monkeypatch.setattr(highspy.Highs, "run", counting_run)
 
     study_grid(
         solar_sizes_kwp=[1.0, 2.0],
